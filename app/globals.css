@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   AwasLubang design tokens
+   Raw palette as CSS variables (usable in SVG, inline styles, canvas),
+   mirrored as Tailwind tokens below.
+------------------------------------------------------------------- */
+:root {
+  --yellow: #f5b800; /* primary, CTA, lane markings */
+  --dark: #1d1e22; /* surfaces, cards */
+  --black: #0b0c0e; /* page background / asphalt */
+  --ivory: #ebeae5; /* primary text */
+  --grey: #9d9f9c; /* secondary text */
+  --danger: #e5484d; /* ONLY for danger states. Never for age or region styling. */
+
+  /* Derived tones (not new hues, just lighter/darker asphalt) */
+  --asphalt: #26272c;
+  --line: #34353b;
+}
+
+/* Wipe Tailwind's default palette so off-brand colors (purple, gradients
+   of blue, etc.) cannot sneak in. Only the tokens below exist. */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-signal: #f5b800;
+  --color-surface: #1d1e22;
+  --color-asphalt: #0b0c0e;
+  --color-road: #26272c;
+  --color-line: #34353b;
+  --color-ivory: #ebeae5;
+  --color-muted: #9d9f9c;
+  --color-danger: #e5484d;
+
+  --radius-sign: 3px;
+
+  --animate-pulse-ring: pulse-ring 1.6s ease-out infinite;
+
+  @keyframes pulse-ring {
+    0% {
+      transform: scale(0.8);
+      opacity: 0.9;
+    }
+    100% {
+      transform: scale(2.2);
+      opacity: 0;
+    }
+  }
+}
+
+@theme inline {
+  --font-display: var(--font-barlow-condensed), "Arial Narrow", sans-serif;
+  --font-sans: var(--font-barlow), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--black);
+    color: var(--ivory);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    line-height: 0.95;
+    text-transform: uppercase;
+  }
+
+  ::selection {
+    background: var(--yellow);
+    color: var(--black);
+  }
+
+  /* Visible, high-contrast focus everywhere (WCAG 2.4.7) */
+  :focus-visible {
+    outline: 3px solid var(--yellow);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------
+   Signature utilities
+------------------------------------------------------------------- */
+
+/* Dashed yellow lane marking, used as section divider */
+@utility lane-marking {
+  height: 4px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--yellow) 0 44px,
+    transparent 44px 76px
+  );
+}
+
+/* Yellow/black hazard stripe (used for 180+ day reports, warnings) */
+@utility hazard-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--yellow) 0 8px,
+    var(--black) 8px 16px
+  );
+}
+
+/* Faint asphalt grain for large dark surfaces (pure CSS, no image) */
+@utility asphalt-grain {
+  background-color: var(--black);
+  background-image: radial-gradient(rgba(235, 234, 229, 0.035) 1px, transparent 1px);
+  background-size: 5px 5px;
+}
+
+/* Tabular numbers for counters even outside the mono font */
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
