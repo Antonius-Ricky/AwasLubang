@@ -111,7 +111,7 @@ export const PLACES: Place[] = [
 
 export const ROAD_NAMES: Record<string, string[]> = {
   "dki-jakarta": ["Jl. Gunung Sahari", "Jl. Daan Mogot", "Jl. Pramuka", "Jl. Raya Bekasi", "Jl. Fatmawati", "Jl. Pluit Raya", "Jl. Matraman Raya", "Jl. Casablanca"],
-  "jawa-barat": ["Jl. Soekarno-Hatta", "Jl. Kopo", "Jl. Cibaduyut", "Jl. Pasteur", "Jl. Dago", "Jl. Moh. Toha", "Jl. Raya Cimahi", "Jl. Margonda Raya"],
+  "jawa-barat": ["Jl. Soekarno-Hatta", "Jl. Kopo", "Jl. Cibaduyut", "Jl. Pasteur", "Jl. Ir. H. Juanda", "Jl. Moh. Toha", "Jl. Pajajaran", "Jl. Gatot Subroto"],
   banten: ["Jl. Raya Serpong", "Jl. Ciputat Raya", "Jl. Pajajaran"],
   "jawa-timur": ["Jl. Ahmad Yani", "Jl. Raya Darmo", "Jl. Kenjeran", "Jl. Raya Waru", "Jl. Mastrip", "Jl. Raya Porong"],
   "sumatera-utara": ["Jl. Sisingamangaraja", "Jl. Gatot Subroto", "Jl. Setia Budi", "Jl. Krakatau", "Jl. Medan-Binjai", "Jl. Tuasan"],

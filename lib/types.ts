@@ -110,6 +110,18 @@ export type Report = {
   after_photo_url: string | null;
   /** Repair claim is 14+ days old with no citizen confirmation of the repair. */
   claim_stale: boolean;
+  /** Denormalised for display and links. */
+  region_name: string;
+  province_id: string;
+  /** Counted citizen confirmations (first per device, excluding those pending review). */
+  repair_progress: RepairProgress;
+};
+
+export type RepairProgress = {
+  repaired: number;
+  still_damaged: number;
+  pending_review: number;
+  required: number;
 };
 
 export type ReportSort = "newest" | "oldest_open" | "supports" | "danger" | "recently_repaired";

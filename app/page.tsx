@@ -7,6 +7,8 @@ import { LaneDivider } from "@/components/ui/LaneDivider";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { PendingSection } from "@/components/ui/PendingSection";
 import { ButtonLink } from "@/components/ui/ButtonLink";
+import { MostSupported } from "@/components/landing/MostSupported";
+import { BeforeAfterShowcase } from "@/components/landing/BeforeAfterShowcase";
 
 export default function HomePage() {
   return (
@@ -28,8 +30,9 @@ export default function HomePage() {
           title="Paling banyak dikeluhkan minggu ini"
           description="Laporan dengan dukungan warga terbanyak. Makin banyak yang kena, makin susah pura-pura tidak tahu."
         />
-        {/* TODO(step 4): <ReportCard compact /> list via getReports({ sort: "supports" }) */}
-        <PendingSection label="Laporan paling didukung" />
+        <div className="mt-8">
+          <MostSupported />
+        </div>
       </section>
       <LaneDivider />
 
@@ -69,8 +72,9 @@ export default function HomePage() {
           title="Sebelum & sesudah"
           description="Laporan baru dihitung diperbaiki setelah warga mengirim foto sesudah dari lokasi."
         />
-        {/* TODO(step 4): <BeforeAfterSlider /> with a confirmed repair */}
-        <PendingSection label="Contoh sebelum dan sesudah" rows={1} layout="wide" />
+        <div className="mt-8">
+          <BeforeAfterShowcase />
+        </div>
       </section>
       <LaneDivider />
 

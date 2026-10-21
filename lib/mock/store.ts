@@ -9,7 +9,7 @@ import type {
   SubmitReportPayload,
   UpvoteResult,
 } from "@/lib/types";
-import { resolveRepairStatus, countsAsOpen } from "@/lib/domain/repairStatus";
+import { REQUIRED_CONFIRMATIONS, resolveRepairStatus, countsAsOpen } from "@/lib/domain/repairStatus";
 import { deriveSeverityAndDanger } from "@/lib/domain/classification";
 import { ageBucket, daysSince } from "@/lib/utils/days";
 import { buildSeed, type MockReport } from "./seed";
@@ -72,14 +72,25 @@ export function resetMockStore() {
 /* ------------------------------------------------------------------
    Derivation: MockReport -> Report (the API contract)
 ------------------------------------------------------------------- */
+const REGION_BY_ID = new Map(REGIONS.map((r) => [r.id, r]));
+
 export function toReport(m: MockReport, deviceId: string, now = Date.now()): Report {
   const res = resolveRepairStatus(
     { base_status: m.base_status, official_fix_claimed_at: m.official_fix_claimed_at, fix_confirmations: m.fix_confirmations },
     now,
   );
   const { base_status: _b, base_upvotes, upvoters, ...rest } = m;
+  const region = REGION_BY_ID.get(m.region_id);
   return {
     ...rest,
+    region_name: region?.name ?? m.region_id,
+    province_id: region?.province_id ?? "",
+    repair_progress: {
+      repaired: res.repaired_count,
+      still_damaged: res.still_damaged_count,
+      pending_review: res.pending_review_count,
+      required: REQUIRED_CONFIRMATIONS,
+    },
     status: res.status,
     fixed_at: res.fixed_at,
     disputed_at: res.disputed_at,

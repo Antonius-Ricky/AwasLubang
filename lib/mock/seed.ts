@@ -24,7 +24,16 @@ import { generateRouteVariants } from "./routeGeometry";
  */
 export type MockReport = Omit<
   Report,
-  "status" | "upvotes" | "upvoted_by_me" | "fixed_at" | "disputed_at" | "after_photo_url" | "claim_stale"
+  | "status"
+  | "upvotes"
+  | "upvoted_by_me"
+  | "fixed_at"
+  | "disputed_at"
+  | "after_photo_url"
+  | "claim_stale"
+  | "region_name"
+  | "province_id"
+  | "repair_progress"
 > & {
   base_status: BaseLifecycleStatus;
   /** Supports from "other" people (seed); real supports from this browser live in `upvoters`. */
@@ -275,6 +284,7 @@ function demoReports(rand: Rand): MockReport[] {
   // Claim with zero confirmations, older than 14 days (stale).
   const basi = base("demo-klaim-basi", -6.91466, 107.6082);
   Object.assign(basi, {
+    road_name: "Jl. Asia Afrika",
     damage_type: "pothole", severity: "moderate", danger_level: "medium", base_status: "in_repair",
     reported_at: at(120), verified_at: at(118), repair_started_at: at(60), official_fix_claimed_at: at(21),
     fix_confirmations: [], base_upvotes: 37, photo_url: "/mock/pothole-1.svg", before_photo_url: "/mock/pothole-1.svg",
@@ -284,6 +294,7 @@ function demoReports(rand: Rand): MockReport[] {
   // Claim with 1 of 2 repair confirmations.
   const satu = base("demo-klaim-1-konfirmasi", -6.89662, 107.61523);
   Object.assign(satu, {
+    road_name: "Jl. Diponegoro",
     damage_type: "pothole", severity: "moderate", danger_level: "medium", base_status: "verified",
     reported_at: at(75), verified_at: at(73), official_fix_claimed_at: at(6), fix_confirmations: [conf(4, "repaired")],
     base_upvotes: 18, photo_url: "/mock/pothole-2.svg", before_photo_url: "/mock/pothole-2.svg",
@@ -293,6 +304,7 @@ function demoReports(rand: Rand): MockReport[] {
   // Claim with 1 "still damaged" report (one more and it is disputed).
   const ragu = base("demo-klaim-dibantah-1", -6.92011, 107.6106);
   Object.assign(ragu, {
+    road_name: "Jl. Braga",
     damage_type: "alligator_crack", severity: "moderate", danger_level: "medium", base_status: "verified",
     reported_at: at(200), verified_at: at(198), official_fix_claimed_at: at(9), fix_confirmations: [conf(7, "still_damaged")],
     base_upvotes: 54, photo_url: "/mock/crack-alligator.svg", before_photo_url: "/mock/crack-alligator.svg",
@@ -322,6 +334,7 @@ function demoReports(rand: Rand): MockReport[] {
   // Claim with a confirmation stuck in human review (unclear photo).
   const tinjau = base("demo-menunggu-tinjauan", -6.91201, 107.6147);
   Object.assign(tinjau, {
+    road_name: "Jl. Lengkong Besar",
     damage_type: "transverse_crack", severity: "minor", danger_level: "low", base_status: "verified",
     reported_at: at(95), verified_at: at(93), official_fix_claimed_at: at(5), fix_confirmations: [conf(3, "repaired", true)],
     base_upvotes: 6, photo_url: "/mock/crack-trans.svg", before_photo_url: "/mock/crack-trans.svg",
@@ -331,6 +344,7 @@ function demoReports(rand: Rand): MockReport[] {
   // Brand-new report waiting for verification, flagged for human review.
   const baru = base("demo-baru-dilaporkan", -6.91745, 107.60391);
   Object.assign(baru, {
+    road_name: "Jl. Kebon Jati",
     damage_type: "pothole", severity: "moderate", danger_level: "medium", base_status: "pending_verification",
     reported_at: at(1), verified_at: undefined, official_fix_claimed_at: undefined, fix_confirmations: [],
     needs_human_review: true, base_upvotes: 2, photo_url: "/mock/pothole-2.svg", before_photo_url: "/mock/pothole-2.svg",
