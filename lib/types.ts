@@ -141,6 +141,8 @@ export type ReportFilters = {
   limit?: number;
   /** [west, south, east, north] */
   bbox?: [number, number, number, number];
+  /** Minimum supports ("paling banyak didukung" filter). */
+  minUpvotes?: number;
 };
 
 export type ReportList = { items: Report[]; total: number };

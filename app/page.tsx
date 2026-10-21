@@ -9,6 +9,7 @@ import { PendingSection } from "@/components/ui/PendingSection";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { MostSupported } from "@/components/landing/MostSupported";
 import { BeforeAfterShowcase } from "@/components/landing/BeforeAfterShowcase";
+import { MapPreview } from "@/components/landing/MapPreview";
 
 export default function HomePage() {
   return (
@@ -43,8 +44,7 @@ export default function HomePage() {
             Buka peta penuh
           </ButtonLink>
         </div>
-        {/* TODO(step 5): lazy MapLibre preview */}
-        <PendingSection label="Pratinjau peta" rows={1} layout="wide" />
+        <MapPreview />
       </section>
       <LaneDivider />
 

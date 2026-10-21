@@ -10,3 +10,9 @@ export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
 export const SITE_NAME = "AwasLubang";
+
+/**
+ * Base map: OpenFreeMap "dark" (OpenStreetMap data, free, no API key).
+ * Override with NEXT_PUBLIC_MAP_STYLE_URL (any MapLibre style JSON).
+ */
+export const MAP_STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/dark";

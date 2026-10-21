@@ -119,6 +119,7 @@ export function queryReports(filters: ReportFilters, deviceId: string): ReportLi
     if (filters.provinceId && provinceOf.get(r.region_id) !== filters.provinceId) return false;
     if (filters.openOnly && !countsAsOpen(r.status)) return false;
     if (filters.repairedOnly && r.status !== "repaired") return false;
+    if (filters.minUpvotes && r.upvotes < filters.minUpvotes) return false;
     if (filters.age?.length && !filters.age.includes(ageBucket(daysSince(r.reported_at, now)))) return false;
     if (filters.bbox) {
       const [w, s, e, n] = filters.bbox;

@@ -54,7 +54,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="id" className={`${barlowCondensed.variable} ${barlow.variable} ${jetbrainsMono.variable}`}>
+    // suppressHydrationWarning applies to this element's own attributes only: browser
+    // extensions (e.g. Dark Reader's data-darkreader-proxy-injected) add attributes to
+    // <html> before React hydrates. Children are still checked normally.
+    <html lang="id" className={`${barlowCondensed.variable} ${barlow.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <body className="min-h-dvh">
         <SiteNav />
         <main id="konten">{children}</main>
