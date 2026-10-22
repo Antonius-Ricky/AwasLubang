@@ -34,6 +34,7 @@ export type MockReport = Omit<
   | "region_name"
   | "province_id"
   | "repair_progress"
+  | "confirmed_by_me"
 > & {
   base_status: BaseLifecycleStatus;
   /** Supports from "other" people (seed); real supports from this browser live in `upvoters`. */
@@ -175,7 +176,9 @@ function makeReport(rand: Rand, a: MakeArgs): MockReport {
   const fix_confirmations: FixConfirmation[] = [];
 
   if (outcome === "repaired") {
-    const repairDay = Math.max(5, Math.floor(ageDays * (0.2 + rand() * 0.7)));
+    // ~40% repaired within the last month, so regions that repair show a falling 30-day trend.
+    const recent = rand() < 0.4 && ageDays > 35;
+    const repairDay = recent ? ageDays - (8 + Math.floor(rand() * 22)) : Math.max(5, Math.floor(ageDays * (0.2 + rand() * 0.7)));
     const repairMs = reportedMs + repairDay * DAY_MS;
     if (rand() < 0.6) official_fix_claimed_at = iso(repairMs);
     const c1 = repairMs + (1 + Math.floor(rand() * 4)) * DAY_MS;

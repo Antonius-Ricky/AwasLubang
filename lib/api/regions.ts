@@ -38,6 +38,13 @@ export function getRegionForMetadata(provinceId: string, slug: string): Region |
   return REGIONS.find((r) => r.province_id === provinceId && r.slug === slug) ?? null;
 }
 
+/** Sync stats for server-side metadata / OG images (seed data only). */
+export function getRegionStatsForMetadata(regionId: string): RegionStats | null {
+  // TODO: replace with fetch() to real backend in generateMetadata / OG route
+  if (!USE_MOCK) return null;
+  return computeStats(regionId, allReports("server").filter((r) => r.region_id === regionId));
+}
+
 export async function getRegion(provinceId: string, slug: string): Promise<Region | null> {
   if (!USE_MOCK) {
     // TODO: replace with fetch() to real backend: GET /regions/:province/:slug

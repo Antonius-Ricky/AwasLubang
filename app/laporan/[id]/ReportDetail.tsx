@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { getReportById } from "@/lib/api/reports";
 import { useAsync } from "@/lib/hooks/useAsync";
-import { ReportCard } from "@/components/report/ReportCard";
+import { LiveReportCard } from "@/components/report/LiveReportCard";
 import { EmptyState, ErrorState, LoadingBlock, Skeleton } from "@/components/ui/States";
 
 export function ReportDetail({ id }: { id: string }) {
@@ -37,16 +37,7 @@ export function ReportDetail({ id }: { id: string }) {
           </Link>
         </EmptyState>
       ) : (
-        <ReportCard
-          report={data}
-          headingLevel={1}
-          repairAction={
-            <p className="text-sm text-muted">
-              {/* TODO(step 7): replace with <FixConfirmationDialog /> trigger */}
-              Tombol &quot;Konfirmasi perbaikan&quot; dari lokasi segera hadir.
-            </p>
-          }
-        />
+        <LiveReportCard report={data} headingLevel={1} />
       )}
     </div>
   );

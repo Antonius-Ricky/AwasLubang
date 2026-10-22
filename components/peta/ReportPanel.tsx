@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { Report } from "@/lib/types";
-import { ReportCard } from "@/components/report/ReportCard";
+import { LiveReportCard } from "@/components/report/LiveReportCard";
 import { ErrorState, LoadingBlock, Skeleton } from "@/components/ui/States";
 
 /**
@@ -74,10 +74,7 @@ export function ReportPanel({
         ) : error ? (
           <ErrorState message={error} onRetry={onRetry} />
         ) : report ? (
-          <ReportCard
-            report={report}
-            repairAction={<p className="text-sm text-muted">Tombol &quot;Konfirmasi perbaikan&quot; dari lokasi segera hadir.</p>}
-          />
+          <LiveReportCard report={report} />
         ) : null}
       </div>
     </aside>

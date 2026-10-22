@@ -58,7 +58,6 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
   }
 
   const repaired = r.status === "repaired";
-  const showRepairModule = !repaired;
 
   return (
     <article className={`overflow-hidden rounded-sign border border-line bg-surface ${className}`} aria-labelledby={`rc-${r.id}`}>
@@ -129,19 +128,19 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
 
         {r.description && <blockquote className="border-l-4 border-signal pl-3 text-ivory">&ldquo;{r.description}&rdquo;</blockquote>}
 
-        {showRepairModule && (
-          <section aria-labelledby={`fix-${r.id}`} className="space-y-3 rounded-sign border border-line bg-asphalt p-4">
-            <h3 id={`fix-${r.id}`} className="text-xl text-ivory">
-              Konfirmasi perbaikan
-            </h3>
-            <p className="text-sm text-muted">
-              Status &quot;Diperbaiki&quot; butuh 2 warga berbeda yang mengirim foto sesudah dari lokasi. Klaim instansi saja
-              tidak cukup.
-            </p>
-            <RepairProgress report={r} />
-            {repairAction}
-          </section>
-        )}
+        {/* Stays mounted after the status flips to "repaired" so an open confirmation dialog keeps its result. */}
+        <section aria-labelledby={`fix-${r.id}`} className="space-y-3 rounded-sign border border-line bg-asphalt p-4">
+          <h3 id={`fix-${r.id}`} className="text-xl text-ivory">
+            Konfirmasi perbaikan
+          </h3>
+          <p className="text-sm text-muted">
+            {repaired
+              ? "Perbaikan dikonfirmasi 2 warga berbeda dengan foto sesudah dari lokasi."
+              : 'Status "Diperbaiki" butuh 2 warga berbeda yang mengirim foto sesudah dari lokasi. Klaim instansi saja tidak cukup.'}
+          </p>
+          <RepairProgress report={r} />
+          {repairAction}
+        </section>
 
         <section aria-labelledby={`tl-${r.id}`}>
           <h3 id={`tl-${r.id}`} className="mb-3 text-xl text-ivory">

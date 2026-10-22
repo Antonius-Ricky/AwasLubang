@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getReportById, getReports } from "@/lib/api/reports";
 import { getRegions } from "@/lib/api/regions";
 import { useAsync } from "@/lib/hooks/useAsync";
+import { useLiveReports } from "@/lib/state/reportStore";
 import { LazyMap, type MapFocus } from "@/components/map/LazyMap";
 import { CITY_VIEWS } from "@/components/map/mapStyle";
 import { MarkerLegend } from "@/components/markers/HazardMarker";
@@ -30,7 +31,9 @@ export function MapExplorer() {
   const filterKey = JSON.stringify(filters);
   const list = useAsync(() => getReports(toReportFilters(filters)), [filterKey]);
   const regions = useAsync(getRegions, []);
-  const reports = useMemo(() => list.data?.items ?? [], [list.data]);
+  const rawReports = useMemo(() => list.data?.items ?? [], [list.data]);
+  // Session changes (claims, confirmations) update markers immediately.
+  const reports = useLiveReports(rawReports);
 
   // Selected report: from the current list, or fetched (deep link / filtered out).
   const inList = reports.find((r) => r.id === selectedId) ?? null;

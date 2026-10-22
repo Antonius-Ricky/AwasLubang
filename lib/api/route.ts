@@ -1,16 +1,17 @@
-import { length, lineString, nearestPointOnLine, point, pointToLineDistance } from "@turf/turf";
+import { distance, length, lineString, nearestPointOnLine, point, pointToLineDistance } from "@turf/turf";
 import type { DangerLevel, Place, RouteAlternative, RouteEndpoint, RouteHazard, RouteOptions, RouteResult } from "@/lib/types";
 import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
 import { comfortLabel, comfortScore, hazardWeight } from "@/lib/domain/routeScore";
 import { countsAsOpen } from "@/lib/domain/repairStatus";
-import { apiFetch, mockLatency } from "./client";
+import { ApiError, apiFetch, mockLatency } from "./client";
 import { allReports } from "@/lib/mock/store";
 import { PLACES } from "@/lib/mock/geo";
 import { MOCK_SPEED_KMH, generateRouteVariants } from "@/lib/mock/routeGeometry";
 
 /** Hazards within this distance of the route line are counted. */
 export const ROUTE_BUFFER_M = 20;
+export const MAX_ROUTE_KM = 40;
 
 /** Preset places for the mock autocomplete (no geocoder in this phase). */
 export async function getPlaces(): Promise<Place[]> {
@@ -32,6 +33,11 @@ export async function checkRoute(origin: RouteEndpoint, destination: RouteEndpoi
     });
   }
   await mockLatency(600, 1200);
+
+  // Mock routing engine limits (city trips only).
+  const direct = distance(point([origin.lng, origin.lat]), point([destination.lng, destination.lat]), { units: "kilometers" });
+  if (direct < 0.2) throw new ApiError("Asal dan tujuan terlalu dekat. Pilih titik yang berbeda.", "too_close", 422);
+  if (direct > MAX_ROUTE_KM) throw new ApiError(`Rute terlalu jauh untuk mode demo (maks ${MAX_ROUTE_KM} km garis lurus).`, "too_far", 422);
 
   // Only hazards that still count as open. "Klaim Diperbaiki" still counts (flagged).
   const open = allReports(getDeviceId()).filter((r) => countsAsOpen(r.status));

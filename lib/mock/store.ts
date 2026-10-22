@@ -98,6 +98,7 @@ export function toReport(m: MockReport, deviceId: string, now = Date.now()): Rep
     claim_stale: res.claim_stale,
     upvotes: base_upvotes + upvoters.length,
     upvoted_by_me: upvoters.includes(deviceId),
+    confirmed_by_me: m.fix_confirmations.some((c) => c.deviceId === deviceId),
   };
 }
 

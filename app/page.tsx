@@ -5,7 +5,7 @@ import { CekRuteHighlight } from "@/components/landing/CekRuteHighlight";
 import { Faq } from "@/components/landing/Faq";
 import { LaneDivider } from "@/components/ui/LaneDivider";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { PendingSection } from "@/components/ui/PendingSection";
+import { LeaderboardPreview } from "@/components/landing/LeaderboardPreview";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { MostSupported } from "@/components/landing/MostSupported";
 import { BeforeAfterShowcase } from "@/components/landing/BeforeAfterShowcase";
@@ -60,8 +60,9 @@ export default function HomePage() {
             Lihat semua daerah
           </ButtonLink>
         </div>
-        {/* TODO(step 9): top 3 Sorotan + top 3 Teladan via getLeaderboard() */}
-        <PendingSection label="Pratinjau peringkat daerah" rows={2} />
+        <div className="mt-8">
+          <LeaderboardPreview />
+        </div>
       </section>
       <LaneDivider />
 

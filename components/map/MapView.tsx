@@ -5,7 +5,7 @@ import { LngLatBounds, MLMap, NavigationControl, type GeoJSONSource, type MapLay
 import type { Report } from "@/lib/types";
 import { MAP_STYLE_URL } from "@/lib/config";
 import { markerKindFor } from "@/components/report/Badges";
-import { MARKER_KINDS, markerSvg } from "@/components/markers/markerShapes";
+import { addMarkerImages } from "./markerImages";
 import { FALLBACK_STYLE, INDONESIA_VIEW, LABEL_FONT } from "./mapStyle";
 
 /**
@@ -47,19 +47,6 @@ function toGeoJSON(reports: Report[]): GeoJSON.FeatureCollection<GeoJSON.Point> 
       };
     }),
   };
-}
-
-async function addMarkerImages(map: MLMap) {
-  await Promise.all(
-    MARKER_KINDS.map(async (kind) => {
-      const id = `m-${kind}`;
-      if (map.hasImage(id)) return;
-      const img = new Image(52, 52);
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markerSvg(kind, 52))}`;
-      await img.decode();
-      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
-    }),
-  );
 }
 
 function addLayers(map: MLMap, data: GeoJSON.FeatureCollection) {

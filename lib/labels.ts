@@ -5,6 +5,7 @@ import type {
   DangerLevel,
   DurationEstimate,
   LanePosition,
+  LeaderboardMetric,
   RepairVerdict,
   ReportStatus,
   RoadAuthority,
@@ -90,6 +91,18 @@ export const REPAIR_VERDICT_LABEL: Record<RepairVerdict, string> = {
 export const CITIZEN_VERDICT_LABEL: Record<CitizenVerdict, string> = {
   repaired: "Sudah diperbaiki",
   still_damaged: "Masih rusak",
+};
+
+export const METRIC_LABEL: Record<LeaderboardMetric, string> = {
+  open_count: "Laporan terbuka",
+  avg_days_open: "Rata-rata hari belum diperbaiki",
+  repair_rate: "Persentase diperbaiki",
+};
+
+export const METRIC_SHORT: Record<LeaderboardMetric, string> = {
+  open_count: "Terbuka",
+  avg_days_open: "Rata-rata hari",
+  repair_rate: "Diperbaiki",
 };
 
 export const VEHICLE_LABEL: Record<VehicleMode, string> = {

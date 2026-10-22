@@ -96,6 +96,8 @@ export type Report = {
   upvotes: number;
   /** Derived per device by the service layer. */
   upvoted_by_me: boolean;
+  /** This device already sent a fix confirmation (derived per device; one per device per report). */
+  confirmed_by_me: boolean;
   fix_confirmations: FixConfirmation[];
   duration_estimate: DurationEstimate | null;
   causes_accidents: boolean;

@@ -28,3 +28,17 @@ export function getDeviceId(): string {
     return (cached = randomId());
   }
 }
+
+/**
+ * DEV ONLY: become a "new device" so testers can add a second independent
+ * confirmation from one browser. Never expose this outside mock mode.
+ */
+export function resetDeviceIdForDemo(): string {
+  cached = null;
+  try {
+    window.localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+  return getDeviceId();
+}
