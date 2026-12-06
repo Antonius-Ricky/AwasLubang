@@ -10,3 +10,15 @@ next-env.d.ts
 public/vendor/
 .DS_Store
 npm-debug.log*
+# local session handoff notes
+HANDOFF-*.md
+# datasets / ML artefacts (large, never commit)
+RDD2022/
+ml/data/
+ml/runs/
+ml/weights/
+*.pt
+*.onnx
+ml/.venv/
+.ipynb_checkpoints/
+__pycache__/
