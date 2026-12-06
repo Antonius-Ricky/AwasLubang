@@ -15,7 +15,8 @@ const base = "inline-flex items-center gap-1.5 rounded-sign px-2 py-0.5 text-xs 
 export function DangerBadge({ level }: { level: DangerLevel }) {
   // Red is used ONLY for the high-danger state.
   const tone =
-    level === "high" ? "border border-danger text-danger" : level === "medium" ? "border border-signal text-signal" : "border border-line text-muted";
+    // Ivory text keeps AA contrast on every surface; red stays on the border + icon (danger state only).
+    level === "high" ? "border border-danger text-ivory" : level === "medium" ? "border border-signal text-signal" : "border border-line text-muted";
   return (
     <span className={`${base} ${tone}`}>
       <HazardMarker kind={level} size={14} />

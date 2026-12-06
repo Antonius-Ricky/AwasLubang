@@ -21,6 +21,8 @@ export type RouteMapProps = {
   onPick: (p: LngLat) => void;
   night: boolean;
   fallbackCenter: [number, number];
+  /** Simulated vehicle position (Mode Peringatan); the map follows it. */
+  simPoint?: LngLat | null;
 };
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -160,6 +162,19 @@ export default function RouteMap(props: RouteMapProps) {
           "symbol-sort-key": ["get", "rank"],
         },
       });
+      map.addSource("sim", { type: "geojson", data: EMPTY });
+      map.addLayer({
+        id: "sim-halo",
+        type: "circle",
+        source: "sim",
+        paint: { "circle-radius": 16, "circle-color": "rgba(235,234,229,0.18)", "circle-stroke-color": "#EBEAE5", "circle-stroke-width": 1 },
+      });
+      map.addLayer({
+        id: "sim-dot",
+        type: "circle",
+        source: "sim",
+        paint: { "circle-radius": 7, "circle-color": "#EBEAE5", "circle-stroke-color": "#0B0C0E", "circle-stroke-width": 3 },
+      });
       map.addLayer({
         id: "ends-circle",
         type: "circle",
@@ -251,6 +266,21 @@ export default function RouteMap(props: RouteMapProps) {
     const c = mapRef.current?.getCanvas();
     if (c) c.style.cursor = pickMode ? "crosshair" : "";
   }, [pickMode]);
+
+  // Simulated position: draw it and keep it in view without animating every tick.
+  const simPoint = props.simPoint ?? null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const src = map.getSource("sim") as GeoJSONSource | undefined;
+    if (!simPoint) {
+      src?.setData(EMPTY);
+      return;
+    }
+    src?.setData({ type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [simPoint.lng, simPoint.lat] }, properties: {} }] });
+    if (map.getZoom() < 15) map.jumpTo({ center: [simPoint.lng, simPoint.lat], zoom: 15.5 });
+    else map.jumpTo({ center: [simPoint.lng, simPoint.lat] });
+  }, [simPoint?.lat, simPoint?.lng, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="relative h-full w-full bg-asphalt">

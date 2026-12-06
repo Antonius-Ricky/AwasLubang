@@ -15,6 +15,7 @@ import { LazyRouteMap } from "@/components/map/LazyRouteMap";
 import { ErrorState, LoadingBlock, Skeleton } from "@/components/ui/States";
 import { PlaceInput } from "./PlaceInput";
 import { HazardList, RouteCompare } from "./RouteResults";
+import { WarningMode } from "./WarningMode";
 
 const VEHICLES: { id: VehicleMode; note: string }[] = [
   { id: "motor", note: "Lubang dihitung lebih berbahaya" },
@@ -59,6 +60,7 @@ export function RouteChecker() {
   const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
   const [focusHazard, setFocusHazard] = useState<string | null>(null);
   const [shareMsg, setShareMsg] = useState("");
+  const [simPoint, setSimPoint] = useState<{ lat: number; lng: number } | null>(null);
   const resultsRef = useRef<HTMLHeadingElement>(null);
   const hydrated = useRef(false);
 
@@ -286,6 +288,7 @@ export function RouteChecker() {
             onPick={onPick}
             night={night}
             fallbackCenter={fallbackCenter}
+            simPoint={simPoint}
           />
           {pickMode && (
             <button type="button" onClick={() => setPickMode(null)} className="absolute bottom-3 left-3 rounded-sign border border-line bg-asphalt px-3 py-2 font-display text-sm font-bold uppercase text-ivory">
@@ -347,6 +350,8 @@ export function RouteChecker() {
               </p>
               <HazardList hazards={selected.hazards} night={night} focusedId={focusHazard} onFocus={setFocusHazard} />
             </div>
+
+            <WarningMode route={selected} night={night} onPosition={setSimPoint} />
 
             <p className="text-sm text-muted">
               Skor {selected.score}/100 dihitung dari kepadatan titik rusak, tingkat bahaya, jenis kendaraan

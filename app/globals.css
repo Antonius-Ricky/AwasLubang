@@ -179,3 +179,15 @@
   animation: scan 1.4s ease-in-out infinite alternate;
   box-shadow: 0 0 12px var(--yellow);
 }
+
+/* WCAG 1.4.11: empty text fields need a 3:1 boundary. Unlayered on purpose so it
+   overrides the decorative `border-line` utility on form fields (grey = 7.3:1). */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select,
+textarea {
+  border-color: var(--grey);
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):disabled,
+select:disabled {
+  border-color: var(--line);
+}

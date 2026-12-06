@@ -4,15 +4,9 @@ import { useState } from "react";
 import { toggleUpvote } from "@/lib/api/reports";
 import { useSupportStore } from "@/lib/state/supportStore";
 
-/** Support thresholds that mark a report as a citizen priority. */
-export const PRIORITY_THRESHOLDS = [25, 100, 250] as const;
+import { PRIORITY_THRESHOLDS, priorityLevel } from "@/lib/domain/support";
 
-export function priorityLevel(count: number): 0 | 1 | 2 | 3 {
-  if (count >= 250) return 3;
-  if (count >= 100) return 2;
-  if (count >= 25) return 1;
-  return 0;
-}
+export { PRIORITY_THRESHOLDS, priorityLevel };
 
 /** "Prioritas warga" badge: chevron count + label, never color alone. */
 export function PriorityBadge({ count, className = "" }: { count: number; className?: string }) {

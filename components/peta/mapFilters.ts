@@ -1,5 +1,5 @@
 import type { AgeBucket, DamageType, DangerLevel, ReportFilters, ReportStatus } from "@/lib/types";
-import { PRIORITY_THRESHOLDS } from "@/components/report/SupportButton";
+import { PRIORITY_THRESHOLDS } from "@/lib/domain/support";
 
 export type MapFilterState = {
   danger: DangerLevel[];
