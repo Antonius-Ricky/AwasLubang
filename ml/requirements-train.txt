@@ -6,3 +6,7 @@ ipykernel>=6.29
 pandas>=2.2
 matplotlib>=3.9
 pyyaml>=6.0
+# ONNX export + CPU inference check (notebook 03, cell 7)
+onnx>=1.17,<2
+onnxslim>=0.1.71
+onnxruntime>=1.20
