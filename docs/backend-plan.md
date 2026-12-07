@@ -1,0 +1,238 @@
+# AwasLubang: Rencana Backend (termasuk Login)
+
+> Status repo saat ini (commit `6ab2a11`): frontend Next.js 16 sudah lengkap, semua data lewat `lib/api/*` dan masih membaca `lib/mock/*` (`NEXT_PUBLIC_USE_MOCK=true`). Folder `ml/` berisi notebook training YOLO26s (RDD2022). Belum ada backend sama sekali.
+>
+> Kabar baiknya: frontend sudah disiapkan untuk diganti. `lib/types.ts` adalah kontrak API, dan setiap fungsi di `lib/api/*` sudah punya komentar `TODO` dengan endpoint yang diharapkan. Tugas backend = memenuhi kontrak itu, lalu set `NEXT_PUBLIC_USE_MOCK=false`.
+
+---
+
+## 1. Keputusan penting soal login
+
+Produk ini sengaja **tanpa login untuk warga**. Ini tertulis di UI (`/lapor`: "Tanpa login · 3 langkah", FAQ "Perlu daftar akun?", halaman Metodologi: "Tidak ada akun"). Warga diidentifikasi dengan *device id* anonim (`lib/device.ts`, header `X-Device-Id`).
+
+Jadi login **untuk staf**, bukan warga:
+
+| Role | Siapa | Bisa apa |
+|---|---|---|
+| `admin` | Tim AwasLubang | Semua. Kelola akun staf (undang, nonaktifkan), lihat audit log. |
+| `moderator` | Relawan/tim verifikasi | Antrean review: laporan `pending_verification`, konfirmasi perbaikan yang `needs_human_review`, sembunyikan laporan spam/abuse. |
+| `petugas` | Petugas dinas PU (dibatasi ke daerah + kewenangan jalan tertentu) | Ubah status ke `in_repair`, **klaim perbaikan** (menggantikan `claimOfficialFix()` yang sekarang dev-only). Klaim tidak pernah langsung jadi "Diperbaiki": tetap butuh 2 konfirmasi warga (`lib/domain/repairStatus.ts`). |
+
+Akun warga opsional (mis. "Laporan saya" via Google) bisa jadi fase belakangan, **tanpa** mewajibkan login untuk lapor. Perlu disepakati dulu dengan Antonius (lihat bagian 9).
+
+---
+
+## 2. Arsitektur yang disarankan
+
+```
+Browser (Next.js UI)
+   │  fetch("/api/...")  ← same-origin, cookie sesi ikut otomatis
+   ▼
+Next.js Route Handlers  (app/api/**/route.ts)   ← backend utama, TypeScript
+   │        │          │
+   │        │          └── Object storage (Cloudflare R2 / S3 / Supabase Storage): foto
+   │        └── ML service (Python FastAPI + ONNX Runtime): POST /classify
+   └── PostgreSQL + PostGIS (Drizzle ORM)
+                             + OSRM (routing, fase 5) + geocoder (fase 5)
+```
+
+Alasan:
+
+- **Route Handlers di repo yang sama.** `lib/api/client.ts` sudah default ke `API_BASE = "/api"`. Same-origin artinya cookie login aman (`SameSite=Lax`) tanpa urusan CORS, dan `lib/types.ts` + `lib/domain/*` bisa dipakai ulang langsung di server (aturan status perbaikan, skor rute, statistik tidak ditulis dua kali).
+- **PostGIS.** Hampir semua fitur itu query spasial: cek duplikat radius 20 m, konfirmasi radius 30 m, filter `bbox` peta, lookup daerah dari koordinat, hazard dalam buffer 20 m dari rute.
+- **ML terpisah (Python).** Ultralytics/ONNX nyaman di Python. Catatan lisensi dari `ml/README.md`: Ultralytics AGPL-3.0, jadi source service ML harus tetap publik.
+
+Library: `drizzle-orm` + `drizzle-kit` (migrasi), `zod` (validasi input), `@node-rs/argon2` (hash password), `sharp` (resize foto + hapus EXIF). Untuk auth bisa pakai **Better Auth** (email+password, sesi di DB) atau implement sendiri; desain di bagian 4 berlaku untuk keduanya.
+
+Lokal: `docker-compose.yml` dengan `postgis/postgis` + `minio` (S3 lokal) + service ML.
+
+---
+
+## 3. Skema database
+
+```sql
+-- Wilayah
+provinces (id text pk, name text)
+regions   (id text pk, slug, name, kind, province_id fk,
+           center geography(Point), boundary geography(MultiPolygon))   -- batas kab/kota (BPS/GADM level 2)
+
+-- Laporan
+reports (
+  id text pk,                         -- format id seperti di mock
+  location geography(Point) not null, -- index GIST
+  region_id fk, road_name, description,
+  damage_type, severity, danger_level,
+  base_status   ('pending_verification'|'verified'|'in_repair'),
+  status        -- hasil resolveRepairStatus(), di-cache, dihitung ulang tiap ada perubahan
+  reported_at, verified_at, repair_started_at,
+  official_fix_claimed_at, claimed_by_user_id fk null,
+  disputed_at, fixed_at,
+  photo_key, after_photo_key null,
+  duration_estimate, causes_accidents, is_lit, lane_position, road_authority,
+  needs_human_review bool,
+  classification jsonb, model_version text,   -- output ML saat lapor (untuk audit)
+  device_hash text,                           -- HMAC(device_id), bukan device id mentah
+  upvotes int default 0,                      -- counter denormalisasi
+  hidden_at null, hidden_reason null          -- moderasi
+)
+
+upvotes (report_id, device_hash, created_at, primary key (report_id, device_hash))
+
+fix_confirmations (
+  id pk, report_id fk, device_hash, photo_key,
+  verdict ('repaired'|'still_damaged'), photo_verdict ('repaired'|'still_damaged'|'unclear'),
+  location geography(Point), needs_human_review bool,
+  review_status ('none'|'pending'|'accepted'|'rejected'), reviewed_by fk null,
+  created_at,
+  unique (report_id, device_hash)
+)
+
+-- Statistik
+region_daily_stats (region_id, date, open, repaired, ...)   -- snapshot harian untuk grafik trend
+
+-- Auth & staf
+users (id pk, email unique citext, name, password_hash, role ('admin'|'moderator'|'petugas'),
+       is_active bool, totp_secret null, created_at, last_login_at)
+user_scopes (user_id fk, region_id fk, road_authority)       -- wilayah kerja petugas
+sessions (id pk, token_hash unique, user_id fk, expires_at, created_at, last_seen_at, ip, user_agent)
+auth_tokens (token_hash pk, user_id fk null, email, purpose ('invite'|'reset_password'),
+             role, expires_at, used_at)
+audit_log (id, user_id, action, target_type, target_id, data jsonb, ip, created_at)
+```
+
+Catatan:
+
+- `status` di-*cache* di kolom supaya filter/sort cepat, tapi selalu diisi dari `resolveRepairStatus()` (satu sumber kebenaran). `claim_stale` tergantung waktu, jadi dihitung saat dibaca (atau job harian).
+- `upvoted_by_me` dan `confirmed_by_me` dihitung per request dari `device_hash` pemanggil.
+- Device id **tidak pernah** disimpan mentah: `device_hash = HMAC-SHA256(DEVICE_SALT, device_id)` (sesuai komentar di `lib/types.ts` dan `lib/device.ts`).
+
+---
+
+## 4. Desain login (staf)
+
+### Alur
+
+1. **Tidak ada pendaftaran publik.** Admin pertama dibuat lewat script seed (`npm run create-admin`).
+2. Admin mengundang staf: `POST /api/admin/invites { email, role, scopes }` → email berisi link `/masuk/undangan?token=...` (berlaku 72 jam, sekali pakai).
+3. Staf membuka link, set nama + password → akun aktif, langsung login.
+4. Login biasa di `/masuk` (email + password) → cookie sesi → diarahkan ke `/dasbor`.
+5. Lupa password: `/masuk/lupa` → email link reset (berlaku 1 jam). Respons selalu sama ("Kalau email terdaftar, link sudah dikirim") supaya tidak bisa menebak email terdaftar.
+
+### Sesi
+
+- Token acak 32 byte, dikirim sebagai cookie `al_session`: `HttpOnly; Secure; SameSite=Lax; Path=/`.
+- Di DB hanya disimpan `SHA-256(token)`. Kalau DB bocor, token tidak bisa dipakai.
+- Masa berlaku: sliding 7 hari, maksimal 30 hari. Semua sesi dicabut saat ganti/reset password atau akun dinonaktifkan.
+- Sesi di DB (bukan JWT) supaya logout dan nonaktifkan akun langsung berlaku.
+
+### Keamanan
+
+- Password: argon2id, minimal 10 karakter, tolak password yang umum.
+- Rate limit login: 5 gagal / 15 menit per (email + IP), lalu jeda. Pesan error generik: "Email atau password salah".
+- CSRF: `SameSite=Lax` + cek header `Origin` pada semua request non-GET.
+- 2FA TOTP untuk `admin` (fase 3b, opsional).
+- Semua aksi staf (verifikasi, klaim, sembunyikan, kelola akun) masuk `audit_log`.
+- Otorisasi di server per endpoint: `requireRole("moderator")`, dan petugas dicek scope-nya (`region_id` + `road_authority` laporan harus ada di `user_scopes`).
+
+### Endpoint auth
+
+| Method | Path | Akses | Keterangan |
+|---|---|---|---|
+| POST | `/api/auth/login` | publik | `{ email, password }` → set cookie, return `User` |
+| POST | `/api/auth/logout` | staf | hapus sesi |
+| GET | `/api/auth/me` | publik | `User` atau `401` |
+| POST | `/api/auth/forgot-password` | publik | selalu `200` |
+| POST | `/api/auth/reset-password` | publik | `{ token, password }` |
+| POST | `/api/auth/accept-invite` | publik | `{ token, name, password }` |
+| PATCH | `/api/auth/password` | staf | `{ current, next }` |
+| GET/POST | `/api/admin/users`, `/api/admin/invites` | admin | kelola staf |
+| PATCH | `/api/admin/users/:id` | admin | ubah role/scope, nonaktifkan |
+
+### Yang perlu ditambah di frontend
+
+- Halaman: `/masuk`, `/masuk/lupa`, `/masuk/reset`, `/masuk/undangan`, `/dasbor` (antrean review, laporan di wilayah petugas, kelola staf untuk admin).
+- `proxy.ts` (nama baru `middleware.ts` di Next 16) untuk redirect `/dasbor/**` ke `/masuk` kalau tidak ada cookie. Pengecekan sebenarnya tetap di server.
+- `lib/api/auth.ts` + `lib/api/admin.ts` mengikuti pola file `lib/api` lain (supaya `check:boundaries` tetap lolos).
+- Tombol "Klaim perbaikan" di `RepairActions` hanya muncul untuk petugas yang punya scope.
+
+---
+
+## 5. Endpoint publik (dari TODO di `lib/api`)
+
+Semua response mengikuti tipe di `lib/types.ts`. Error selalu `{ code, message }` (dibaca oleh `ApiError` di `lib/api/client.ts`), pesan dalam bahasa Indonesia.
+
+| Method | Path | Fungsi frontend | Catatan server |
+|---|---|---|---|
+| GET | `/reports?danger=&types=&status=&age=&regionId=&provinceId=&openOnly=&repairedOnly=&sort=&limit=&bbox=&minUpvotes=` | `getReports` | array dikirim comma-separated (`toQuery`) |
+| GET | `/reports/:id` | `getReportById` | 404 → UI menampilkan "tidak ditemukan" |
+| GET | `/reports/nearby?lat=&lng=&type=&radius=20` | `findDuplicateReports` | `ST_DWithin` |
+| POST | `/reports` (multipart) | `submitReport` | **klasifikasi ulang foto di server** (jangan percaya hasil klien), resolve daerah, cek duplikat, rate limit per device + IP |
+| POST | `/reports/:id/upvote` | `toggleUpvote` | toggle, unik per `device_hash` |
+| POST | `/reports/:id/fix-confirmations` (multipart) | `submitFixConfirmation` | cek radius 30 m, satu per device, klasifikasi mode `fix_confirmation`, lalu hitung ulang status. Kode error: `not_road`, `too_far`, `already_confirmed`, `not_applicable` |
+| POST | `/classify` (multipart: photo, context) | `classifyPhoto` | proxy ke service ML |
+| GET | `/provinces`, `/regions`, `/regions/:prov/:slug` | `lib/api/regions.ts` | |
+| GET | `/regions/lookup?lat=&lng=` | `resolveRegion` | `ST_Contains` ke `regions.boundary` |
+| GET | `/regions/:id/stats`, `/stats/national` | | dari view SQL + `region_daily_stats` |
+| GET | `/leaderboard?metric=&view=&province=&minReports=&search=` | `getLeaderboard` | |
+| GET | `/places?q=` | `getPlaces` | fase 5 |
+| POST | `/routes/check` | `checkRoute` | fase 5: OSRM (alternatives) + logika buffer/skor dari `lib/domain/routeScore.ts` |
+
+Endpoint staf (butuh login):
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/api/staff/review-queue` | moderator |
+| POST | `/api/staff/reports/:id/verify` / `/reject` / `/hide` | moderator |
+| POST | `/api/staff/fix-confirmations/:id/accept` / `/reject` | moderator |
+| POST | `/api/staff/reports/:id/start-repair` | petugas (scope) |
+| POST | `/api/staff/reports/:id/claim-fix` (opsional foto) | petugas (scope) |
+
+Fungsi yang juga perlu diganti: `getReportByIdForMetadata`, `getRegionForMetadata`, `getRegionStatsForMetadata` (dipakai `generateMetadata`/OG image). Di mode real ini query DB langsung di server, tidak lewat HTTP.
+
+---
+
+## 6. Anti-abuse untuk warga anonim
+
+`lib/device.ts` sendiri menulis bahwa device id hanya penjaga UX dan gampang di-reset. Server wajib:
+
+- Rate limit per `device_hash` **dan** per IP (mis. 10 laporan/jam, 60 upvote/jam). Simpan di Postgres dulu; pindah ke Redis/Upstash kalau perlu.
+- Foto: maksimal 10 MB, cek magic bytes (JPEG/PNG/WebP), resize ke maks 1600 px, **hapus EXIF** (ada GPS dan info perangkat), simpan dengan nama acak.
+- Laporan dengan `needs_human_review` masuk antrean moderator dan tidak dihitung di statistik sampai diverifikasi.
+- Opsional nanti: Cloudflare Turnstile di form lapor kalau spam mulai muncul.
+- Opsional nanti: blur wajah/plat nomor di foto.
+
+---
+
+## 7. Integrasi ML
+
+- Service FastAPI kecil: `POST /classify` → `ClassificationResult`, memuat model ONNX hasil export `ml/weights/`.
+- Pemetaan kelas sudah ada di `ml/README.md` (kelas 3 "other corruption" tidak pernah dikembalikan).
+- **Celah:** detektor YOLO tidak menghasilkan `is_road`/`road_confidence`. Perlu model tambahan (klasifikasi jalan vs bukan, atau zero-shot CLIP) atau aturan sederhana. Perlu diputuskan dengan yang pegang ML.
+- `severity`/`danger_level`/`needs_human_review` diturunkan dari deteksi + confidence; sebaiknya logikanya disamakan dengan `lib/domain/classification.ts`.
+- Sebelum model siap: endpoint `/classify` di server bisa memakai mock classifier yang sudah ada, supaya fase 2 tidak menunggu ML.
+
+---
+
+## 8. Tahapan kerja
+
+| Fase | Isi | Selesai kalau |
+|---|---|---|
+| **0. Fondasi** | docker-compose (PostGIS + MinIO), Drizzle + migrasi, `.env` baru (`DATABASE_URL`, `DEVICE_SALT`, `S3_*`, `ML_URL`, `SMTP_*`), seed provinsi/daerah + laporan dari `lib/mock/seed.ts` | `npm run db:migrate && npm run db:seed` jalan, data mock ada di DB |
+| **1. API baca** | reports list/detail/nearby, regions, stats, leaderboard, fungsi `*ForMetadata` | Semua halaman tampil normal dengan `USE_MOCK=false` |
+| **2. API tulis (anonim)** | upload foto, `POST /reports`, upvote, fix confirmation, `/classify` (masih mock), rate limit | Alur `/lapor` dan konfirmasi perbaikan jalan ujung ke ujung |
+| **3. Login + dasbor staf** | tabel auth, endpoint auth, undangan via email, `/masuk`, `/dasbor`, antrean review, klaim petugas, audit log | Admin bisa undang moderator & petugas; petugas bisa klaim, warga mengonfirmasi |
+| **4. ML** | service FastAPI + ONNX, ganti mock classifier | Foto asli diklasifikasi model |
+| **5. Rute & tempat** | OSRM (data OSM Indonesia/Jawa), geocoder (Photon/Nominatim self-host atau API berbayar) | `/cek-rute` jalan untuk lokasi bebas, bukan hanya preset |
+| **6. Produksi** | test (vitest untuk domain + integration test API), deploy, backup DB, monitoring error | Bisa dipakai publik |
+
+Kontrak tetap: jangan ubah bentuk tipe di `lib/types.ts` tanpa kesepakatan, karena frontend bergantung padanya. Kalau perlu field baru, tambahkan (jangan ganti nama).
+
+---
+
+## 9. Hal yang perlu disepakati dengan Antonius
+
+1. **Login warga:** tetap tanpa login (sesuai UI sekarang) dan login hanya untuk staf? Atau ada akun warga opsional?
+2. **Backend di repo yang sama** (Next.js Route Handlers) atau server terpisah (mis. Express/FastAPI)? Rencana ini memilih repo yang sama.
+3. **Hosting & budget:** Vercel + Supabase/Neon (Postgres+PostGIS) + R2 itu paling murah untuk mulai. Service ML dan OSRM butuh VPS sendiri.
+4. **Siapa pegang apa:** misalnya satu orang backend + auth, satu orang ML + integrasi frontend.
+5. **Email** untuk undangan/reset password: Resend, Brevo, atau SMTP lain.
