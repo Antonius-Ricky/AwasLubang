@@ -1,0 +1,117 @@
+{
+  "_comment": "Shared cases for deriveSeverityAndDanger. Tested by lib/domain/classification.test.ts (npm test) and ml/service/tests/test_severity.py. bbox is [x, y, w, h], normalised; only w*h matters.",
+  "cases": [
+    { "name": "no detections", "detections": [], "expected": { "severity": "minor", "danger_level": "low" } },
+    {
+      "name": "single longitudinal crack",
+      "detections": [{ "type": "longitudinal_crack", "confidence": 0.9, "bbox": [0.1, 0.1, 0.5, 0.5] }],
+      "expected": { "severity": "minor", "danger_level": "low" }
+    },
+    {
+      "name": "one small pothole",
+      "detections": [{ "type": "pothole", "confidence": 0.8, "bbox": [0.4, 0.6, 0.1, 0.1] }],
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    },
+    {
+      "name": "pothole below MIN_CONFIDENCE is ignored",
+      "detections": [{ "type": "pothole", "confidence": 0.34, "bbox": [0.4, 0.6, 0.5, 0.5] }],
+      "expected": { "severity": "minor", "danger_level": "low" }
+    },
+    {
+      "name": "confidence exactly MIN_CONFIDENCE counts",
+      "detections": [{ "type": "pothole", "confidence": 0.35, "bbox": [0.4, 0.6, 0.1, 0.1] }],
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    },
+    {
+      "name": "two potholes are severe",
+      "detections": [
+        { "type": "pothole", "confidence": 0.6, "bbox": [0.1, 0.6, 0.05, 0.05] },
+        { "type": "pothole", "confidence": 0.5, "bbox": [0.6, 0.7, 0.05, 0.05] }
+      ],
+      "expected": { "severity": "severe", "danger_level": "high" }
+    },
+    {
+      "name": "second pothole below MIN_CONFIDENCE does not count",
+      "detections": [
+        { "type": "pothole", "confidence": 0.6, "bbox": [0.1, 0.6, 0.05, 0.05] },
+        { "type": "pothole", "confidence": 0.2, "bbox": [0.6, 0.7, 0.05, 0.05] }
+      ],
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    },
+    {
+      "name": "pothole area exactly 0.12 is severe",
+      "detections": [{ "type": "pothole", "confidence": 0.7, "bbox": [0.2, 0.5, 0.4, 0.3] }],
+      "expected": { "severity": "severe", "danger_level": "high" }
+    },
+    {
+      "name": "pothole area just under 0.12 is moderate",
+      "detections": [{ "type": "pothole", "confidence": 0.7, "bbox": [0.2, 0.5, 0.4, 0.299] }],
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    },
+    {
+      "name": "alligator crack area 0.20 is moderate",
+      "detections": [{ "type": "alligator_crack", "confidence": 0.6, "bbox": [0.0, 0.5, 0.5, 0.4] }],
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    },
+    {
+      "name": "alligator crack area under 0.20 is minor",
+      "detections": [{ "type": "alligator_crack", "confidence": 0.6, "bbox": [0.0, 0.5, 0.5, 0.39] }],
+      "expected": { "severity": "minor", "danger_level": "low" }
+    },
+    {
+      "name": "large alligator crack below MIN_CONFIDENCE is ignored",
+      "detections": [{ "type": "alligator_crack", "confidence": 0.3, "bbox": [0.0, 0.3, 0.9, 0.6] }],
+      "expected": { "severity": "minor", "danger_level": "low" }
+    },
+    {
+      "name": "large transverse crack stays minor",
+      "detections": [{ "type": "transverse_crack", "confidence": 0.9, "bbox": [0.0, 0.5, 1.0, 0.5] }],
+      "expected": { "severity": "minor", "danger_level": "low" }
+    },
+    {
+      "name": "causes accidents raises minor to medium",
+      "detections": [{ "type": "transverse_crack", "confidence": 0.9, "bbox": [0.0, 0.5, 0.5, 0.1] }],
+      "modifiers": { "causesAccidents": true },
+      "expected": { "severity": "minor", "danger_level": "medium" }
+    },
+    {
+      "name": "causes accidents on severe stays high",
+      "detections": [{ "type": "pothole", "confidence": 0.9, "bbox": [0.2, 0.5, 0.5, 0.4] }],
+      "modifiers": { "causesAccidents": true },
+      "expected": { "severity": "severe", "danger_level": "high" }
+    },
+    {
+      "name": "unlit pothole raises moderate to high",
+      "detections": [{ "type": "pothole", "confidence": 0.8, "bbox": [0.4, 0.6, 0.1, 0.1] }],
+      "modifiers": { "isUnlit": true },
+      "expected": { "severity": "moderate", "danger_level": "high" }
+    },
+    {
+      "name": "unlit without pothole does not raise",
+      "detections": [{ "type": "alligator_crack", "confidence": 0.8, "bbox": [0.0, 0.5, 0.5, 0.5] }],
+      "modifiers": { "isUnlit": true },
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    },
+    {
+      "name": "unlit with only a low-confidence pothole does not raise",
+      "detections": [{ "type": "pothole", "confidence": 0.2, "bbox": [0.4, 0.6, 0.1, 0.1] }],
+      "modifiers": { "isUnlit": true },
+      "expected": { "severity": "minor", "danger_level": "low" }
+    },
+    {
+      "name": "both modifiers raise only one level",
+      "detections": [{ "type": "longitudinal_crack", "confidence": 0.9, "bbox": [0.1, 0.1, 0.1, 0.3] }],
+      "modifiers": { "causesAccidents": true, "isUnlit": true },
+      "expected": { "severity": "minor", "danger_level": "medium" }
+    },
+    {
+      "name": "mixed photo: one pothole plus cracks",
+      "detections": [
+        { "type": "pothole", "confidence": 0.55, "bbox": [0.4, 0.6, 0.08, 0.06] },
+        { "type": "longitudinal_crack", "confidence": 0.7, "bbox": [0.3, 0.2, 0.05, 0.5] },
+        { "type": "alligator_crack", "confidence": 0.4, "bbox": [0.0, 0.6, 0.3, 0.3] }
+      ],
+      "expected": { "severity": "moderate", "danger_level": "medium" }
+    }
+  ]
+}
