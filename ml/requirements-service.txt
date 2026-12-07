@@ -1,0 +1,14 @@
+# Inference service only (no training). Python 3.12.
+#   pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r ml/requirements-service.txt
+# torch is needed by the CLIP road gate; the detector runs on ONNX Runtime alone.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+onnxruntime>=1.20
+opencv-python-headless>=4.10   # letterbox resize, must match Ultralytics' cv2.INTER_LINEAR
+pillow>=11.0
+pillow-heif>=0.18              # HEIC/HEIF photos from iPhones
+open_clip_torch>=2.24
+pyyaml>=6.0
+numpy>=2.0

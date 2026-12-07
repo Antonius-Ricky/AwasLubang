@@ -61,3 +61,31 @@ Class ids in this copy:
 - Dataset: CC BY-SA 4.0. Credit RDD2022 and the Kaggle copy wherever the model is published.
   Share-alike may apply to trained weights; publish them under CC BY-SA 4.0 to stay safe.
 - Ultralytics: AGPL-3.0. AwasLubang is open source, so the service source must stay public.
+
+## Inference service
+
+`ml/service/` is a FastAPI app: `POST /classify` (multipart `photo`, `context`) returns a `ClassificationResult`, and `GET /health` reports readiness.
+Pipeline: EXIF-stripped image -> road gate (CLIP, `ml/weights/road_gate.json`) -> detector (`ml/weights/detector.onnx`, ONNX Runtime) -> severity rules (`ml/service/severity.py`) -> review flags. Thresholds live in `ml/configs/service.yaml`.
+
+Run from the repo root (loads both models, about 20 s):
+
+```bash
+ml/.venv/Scripts/python.exe -m uvicorn ml.service.app:app --port 8000
+```
+
+Point the web app at it (the rest of the app stays on mock data) by adding to `.env.local`:
+
+```
+NEXT_PUBLIC_CLASSIFY_URL=http://localhost:8000
+```
+
+Restart `npm run dev` after changing it; Next.js reads `NEXT_PUBLIC_*` at start. Remove the line to go back to the file-name mock.
+
+Tests (from the repo root):
+
+```bash
+ml/.venv/Scripts/python.exe -m unittest discover -s ml/service/tests -t .
+```
+
+Environment: `CLASSIFY_ALLOWED_ORIGINS` (comma-separated CORS origins, default `http://localhost:3000`), `CLASSIFY_TIMEOUT_S` (default 20).
+For deployment, install `ml/requirements-service.txt` (CPU torch) instead of the training requirements.

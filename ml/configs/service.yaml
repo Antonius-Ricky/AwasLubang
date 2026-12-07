@@ -1,0 +1,25 @@
+# Inference service thresholds. Read by ml/service/pipeline.py.
+# Numbers come from ml/notebooks/03_evaluate.ipynb (detector) and
+# ml/notebooks/04_road_gate.ipynb (gate, via ml/weights/road_gate.json).
+
+detector_onnx: ml/weights/detector.onnx
+gate_config: ml/weights/road_gate.json
+
+# Raw NMS settings (Ultralytics predict defaults, so ONNX output matches the .pt model).
+nms_conf: 0.25
+nms_iou: 0.7
+max_det: 300
+
+# MIN_CONFIDENCE (0.35) lives in ml/service/severity.py, mirroring lib/domain/classification.ts.
+# Detections between MIN_CONFIDENCE and trust_confidence are kept but flag the result for review.
+# 0.50 = lowest confidence band where >= 70% of test detections were correct (notebook 03, cell 6).
+trust_confidence: 0.50
+
+# Classes trained but never returned: id 3 is a mix of repair patches, faded markings and manholes.
+hidden_classes: [other_corruption]
+
+# fix_confirmation: any detection at or above this confidence blocks a "repaired" verdict.
+# Set to the raw NMS floor so "repaired" means the detector saw nothing at all: the
+# detector only finds ~54% of pothole photos, so "nothing above 0.35" is too weak
+# to assert that a repair happened.
+repair_clear_confidence: 0.25
