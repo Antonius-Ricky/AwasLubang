@@ -1,0 +1,21 @@
+# Damage detector training config, read by ml/notebooks/02_train_detector.ipynb.
+# Keys are Ultralytics train() arguments. Change values here, not in the notebook,
+# so every run is reproducible from a committed file.
+model: yolo26s.pt          # COCO-pretrained, downloaded to ml/weights/ on first run
+data: ml/data/rdd/data.yaml
+imgsz: 640
+epochs: 80
+patience: 20               # stop early if val mAP50-95 does not improve for 20 epochs
+batch: 16                  # fits a 6 GB RTX 3050; lower to 8 on CUDA out-of-memory
+workers: 2                 # 12 GB RAM on Windows: 4 workers ran out of memory in epoch 3
+cache: false               # dataset is ~10 GB, too big for RAM
+seed: 0
+deterministic: true
+amp: true
+cos_lr: true
+close_mosaic: 10
+fliplr: 0.5                # horizontal flip keeps crack direction meaning
+flipud: 0.0                # never flip roads upside down
+plots: true
+project: ml/runs/detect
+name: rdd_yolo26s_640
