@@ -9,15 +9,18 @@ import type {
 } from "@/lib/types";
 import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
+import { DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
 import { ApiError, apiFetch, mockLatency, toQuery } from "./client";
 import * as mock from "@/lib/mock/store";
 import { blobToDataUrl } from "@/lib/mock/files";
 
 export { FIX_CONFIRM_RADIUS_M, DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
 
+// Server-side lookups for generateMetadata and OG images live in ./metadata.ts.
+
 export async function getReports(filters: ReportFilters = {}): Promise<ReportList> {
   if (!USE_MOCK) {
-    // TODO: replace with fetch() to real backend: GET /reports?danger=&types=&status=&age=&regionId=&sort=&limit=&bbox=
+    // GET /reports?danger=&types=&status=&age=&regionId=&provinceId=&openOnly=&repairedOnly=&sort=&limit=&bbox=&minUpvotes=
     return apiFetch<ReportList>(`/reports?${toQuery(filters)}`);
   }
   await mockLatency();
@@ -26,7 +29,7 @@ export async function getReports(filters: ReportFilters = {}): Promise<ReportLis
 
 export async function getReportById(id: string): Promise<Report | null> {
   if (!USE_MOCK) {
-    // TODO: replace with fetch() to real backend: GET /reports/:id (404 -> null)
+    // GET /reports/:id (404 -> null)
     try {
       return await apiFetch<Report>(`/reports/${encodeURIComponent(id)}`);
     } catch (e) {
@@ -36,15 +39,6 @@ export async function getReportById(id: string): Promise<Report | null> {
   }
   await mockLatency();
   return mock.getReport(id, getDeviceId());
-}
-
-/**
- * Synchronous lookup for server-side metadata/OG images (seed data only).
- * The real implementation becomes an awaited fetch in generateMetadata.
- */
-export function getReportByIdForMetadata(id: string): Report | null {
-  // TODO: replace with fetch() to real backend in generateMetadata
-  return USE_MOCK ? mock.getReport(id, "server") : null;
 }
 
 /** "Saya juga kena": toggles this device's support. */
@@ -60,8 +54,8 @@ export async function toggleUpvote(id: string): Promise<UpvoteResult> {
 /** Open reports of the same type within 20 m (duplicate check in /lapor). */
 export async function findDuplicateReports(lat: number, lng: number, type: DamageType): Promise<Report[]> {
   if (!USE_MOCK) {
-    // TODO: replace with fetch() to real backend: GET /reports/nearby?lat=&lng=&type=&radius=20
-    return apiFetch<Report[]>(`/reports/nearby?${toQuery({ lat, lng, type, radius: 20 })}`);
+    // GET /reports/nearby?lat=&lng=&type=&radius=20
+    return apiFetch<Report[]>(`/reports/nearby?${toQuery({ lat, lng, type, radius: DUPLICATE_RADIUS_M })}`);
   }
   await mockLatency(300, 800);
   return mock.findDuplicates(lat, lng, type, getDeviceId());

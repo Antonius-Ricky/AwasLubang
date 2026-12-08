@@ -1,4 +1,4 @@
-import type { Report, ReportSummary, RegionStats, TrendPoint } from "@/lib/types";
+import type { NationalStats, Report, ReportSummary, RegionStats, TrendPoint } from "@/lib/types";
 import { DAY_MS, daysBetween, daysSince } from "@/lib/utils/days";
 import { countsAsOpen } from "./repairStatus";
 
@@ -63,6 +63,16 @@ export function computeStats(regionId: string, reports: Report[], now = Date.now
     collective_open_days: collective,
     change_30d: openAt(reports, now) - openAt(reports, now - 30 * DAY_MS),
     trend,
+  };
+}
+
+/** Country-wide figures (home page counters): region stats without the per-region fields. */
+export function computeNationalStats(reports: Report[], now = Date.now()): NationalStats {
+  const { region_id: _r, change_30d: _c, trend: _t, oldest_open_report, ...rest } = computeStats("national", reports, now);
+  const oldest = oldest_open_report ? reports.find((r) => r.id === oldest_open_report.id) : undefined;
+  return {
+    ...rest,
+    oldest_open_report: oldest_open_report ? { ...oldest_open_report, region_name: oldest?.region_name ?? "" } : null,
   };
 }
 
