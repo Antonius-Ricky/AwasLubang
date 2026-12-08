@@ -4,14 +4,14 @@ import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
 import { comfortLabel, comfortScore, hazardWeight } from "@/lib/domain/routeScore";
 import { countsAsOpen } from "@/lib/domain/repairStatus";
+import { MAX_ROUTE_KM, ROUTE_BUFFER_M } from "@/lib/domain/limits";
 import { ApiError, apiFetch, mockLatency } from "./client";
 import { allReports } from "@/lib/mock/store";
 import { PLACES } from "@/lib/mock/geo";
 import { MOCK_SPEED_KMH, generateRouteVariants } from "@/lib/mock/routeGeometry";
 
-/** Hazards within this distance of the route line are counted. */
-export const ROUTE_BUFFER_M = 20;
-export const MAX_ROUTE_KM = 40;
+/** Hazards within ROUTE_BUFFER_M of the route line are counted (values live in lib/domain/limits). */
+export { MAX_ROUTE_KM, ROUTE_BUFFER_M };
 
 /** Preset places for the mock autocomplete (no geocoder in this phase). */
 export async function getPlaces(): Promise<Place[]> {

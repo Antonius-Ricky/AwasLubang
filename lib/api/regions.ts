@@ -10,11 +10,12 @@ import type {
 import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
 import { computeStats } from "@/lib/domain/stats";
+import { DEFAULT_MIN_REPORTS } from "@/lib/domain/limits";
 import { apiFetch, mockLatency, toQuery } from "./client";
 import { allReports, nearestRegionId } from "@/lib/mock/store";
 import { PROVINCES, REGIONS } from "@/lib/mock/geo";
 
-export const DEFAULT_MIN_REPORTS = 5;
+export { DEFAULT_MIN_REPORTS };
 
 export async function getProvinces(): Promise<Province[]> {
   if (!USE_MOCK) {

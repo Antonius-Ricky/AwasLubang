@@ -11,6 +11,7 @@ import type {
 } from "@/lib/types";
 import { REQUIRED_CONFIRMATIONS, resolveRepairStatus, countsAsOpen } from "@/lib/domain/repairStatus";
 import { deriveSeverityAndDanger } from "@/lib/domain/classification";
+import { DUPLICATE_RADIUS_M, FIX_CONFIRM_RADIUS_M } from "@/lib/domain/limits";
 import { ageBucket, daysSince } from "@/lib/utils/days";
 import { buildSeed, type MockReport } from "./seed";
 import { REGIONS, REGION_SEEDS } from "./geo";
@@ -23,8 +24,6 @@ import { mockClassify } from "./classifier";
  */
 
 const STORAGE_KEY = "awaslubang:mock:v1";
-export const FIX_CONFIRM_RADIUS_M = 30;
-export const DUPLICATE_RADIUS_M = 20;
 
 type Persisted = { touched: Record<string, MockReport>; created: MockReport[] };
 
