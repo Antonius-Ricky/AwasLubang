@@ -1,0 +1,26 @@
+/**
+ * Distances and limits that the browser checks for instant feedback and the
+ * server enforces for real. /metodologi publishes them, so the numbers here
+ * are a public promise: change them only together with that page's wording.
+ *
+ * They live in lib/domain (not lib/mock or lib/api) so server code can import
+ * them without pulling in the mock store.
+ */
+
+/** Open reports of the same type within this radius are offered as duplicates in /lapor. */
+export const DUPLICATE_RADIUS_M = 20;
+
+/** A fix confirmation is accepted only from within this distance of the report. */
+export const FIX_CONFIRM_RADIUS_M = 30;
+
+/** Hazards within this distance of a route line count for that route. */
+export const ROUTE_BUFFER_M = 20;
+
+/** Longest straight-line distance the route checker accepts. */
+export const MAX_ROUTE_KM = 40;
+
+/** Regions with fewer reports than this are listed separately, not ranked. */
+export const DEFAULT_MIN_REPORTS = 5;
+
+/** Largest photo accepted (before client-side compression). */
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;

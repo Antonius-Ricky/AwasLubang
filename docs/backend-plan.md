@@ -236,3 +236,58 @@ Kontrak tetap: jangan ubah bentuk tipe di `lib/types.ts` tanpa kesepakatan, kare
 3. **Hosting & budget:** Vercel + Supabase/Neon (Postgres+PostGIS) + R2 itu paling murah untuk mulai. Service ML dan OSRM butuh VPS sendiri.
 4. **Siapa pegang apa:** misalnya satu orang backend + auth, satu orang ML + integrasi frontend.
 5. **Email** untuk undangan/reset password: Resend, Brevo, atau SMTP lain.
+
+---
+
+## 10. Perubahan setelah plan disetujui
+
+Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlaku kecuali yang tertulis di sini.
+
+### Keputusan dari bagian 9
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Login warga | Tetap tanpa login; login hanya untuk staf (bagian 1). |
+| Lokasi backend | Repo yang sama, Next.js Route Handlers. |
+| Hosting | **Vercel.** Database dan foto memakai layanan terkelola (lihat di bawah); service ML dan OSRM tetap di VPS terpisah. |
+| Pembagian tugas | Backend dan login: arlxaa. Frontend dan ML: Antonius-Ricky. |
+| Email (undangan, reset password) | Belum diputuskan; baru dibutuhkan di Fase 3. |
+
+### Dampak hosting di Vercel
+
+- **Database:** Postgres + PostGIS dari Vercel Marketplace (Neon atau Supabase). `DATABASE_URL` diisi URL pooled, migrasi memakai URL langsung (`DATABASE_URL_UNPOOLED`). Koneksi per instance dibatasi (`DATABASE_POOL_MAX`, default 5).
+- **Foto:** filesystem Vercel tidak permanen, jadi foto disimpan di object storage: **Vercel Blob** di produksi, disk lokal saat development (Fase 2).
+- **Batas body request 4,5 MB** di Vercel Functions. Dampaknya ke upload foto ada di "Catatan untuk Fase 2" di bawah.
+- **Service ML** berjalan di VPS dan dipanggil dari Vercel lewat internet, bukan jaringan privat. Perlu header rahasia bersama (misalnya `X-Classify-Key`) di `ml/service`, dikoordinasikan dengan Antonius.
+- **Rate limit** disimpan di Postgres, karena memori tidak dibagi antar instance serverless.
+
+### Perubahan teknis dari bagian 2 dan 3
+
+- **Tanpa MinIO.** Development cukup Postgres di Docker; foto lokal disimpan di disk.
+- **Driver `pg`** (node-postgres) untuk Drizzle.
+- **`status` laporan tidak disimpan sebagai kolom cache.** Status dihitung saat dibaca dengan `resolveRepairStatus()` (`lib/domain/repairStatus.ts`), jadi tidak mungkin berbeda dengan aturan domain. Akibatnya untuk Fase 1: filter status, urutan, dan `limit` di daftar laporan diterapkan **setelah** status dihitung, bukan di SQL. Kalau `limit` dipasang di SQL lebih dulu, laporan yang statusnya cocok bisa ikut terpotong. Kolom cache bisa ditambah nanti kalau data membesar.
+- **Tabel `region_daily_stats` tidak dibuat.** `computeStats()` sudah merekonstruksi tren 12 minggu dari `reported_at` dan `fixed_at`.
+- **`fix_confirmations` memakai satu kolom `review_status`** (`none`, `pending`, `accepted`, `rejected`) sebagai pengganti `needs_human_review` + `review_status`. `pending` sama dengan `needs_human_review = true` di kontrak; `rejected` diabaikan saat menghitung status.
+- **Hasil klasifikasi disimpan untuk audit** di `reports` dan `fix_confirmations` (kolom `classification` dan `model_version`). `reports` juga punya `needs_human_review` serta `hidden_at` dan `hidden_reason` untuk moderasi.
+- **Nilai enum dijaga constraint CHECK** yang dibuat dari daftar di `lib/domain/enums.ts`. Kalau daftar itu berubah (misalnya ada jenis kerusakan baru dari model ML), perlu migrasi baru lewat `npm run db:generate`. `npm test` gagal kalau migrasinya lupa dibuat.
+- **`reports.upvotes` dijaga trigger database**, sehingga selalu sama dengan jumlah baris di `upvotes`.
+- **Seed hanya untuk database lokal.** `db:seed` dan `db:reset` menolak jalan kalau `DATABASE_URL` bukan localhost, supaya laporan dan dukungan tiruan tidak masuk produksi.
+- **Tabel login staf** (`users`, `sessions`, `auth_tokens`, `audit_log`) dibuat di Fase 3, bukan Fase 0.
+- **Batas wilayah (`regions.boundary`) belum ada datanya.** Kolomnya sudah dibuat. Sampai datanya diimpor, daerah sebuah laporan ditentukan dari pusat daerah terdekat, sama seperti mock. Cara ini hanya untuk development: dengan 18 daerah, laporan dari luar daerah-daerah itu akan masuk ke daerah yang salah (lihat "Wajib sebelum rilis").
+- **Klasifikasi foto lewat backend** (`/api/classify` memanggil `CLASSIFY_URL` dari server). File model ML tidak ada di git, jadi saat development tanpa `CLASSIFY_URL` backend memakai classifier mock. Di produksi hal itu ditolak. Karena itu `lib/server` boleh memuat `lib/mock/classifier`, hanya lewat `await import()`. `npm run check:boundaries` tetap menolak impor `lib/mock` lain dari kode server.
+
+### Catatan untuk Fase 2 (upload foto)
+
+- **HEIC (foto iPhone).** UI menerima HEIC, tetapi `sharp` versi bawaan npm umumnya tidak bisa membacanya karena codec HEVC tidak ikut dipaketkan. Server harus mengenali HEIC dari isi file (magic bytes), lalu mengonversinya ke JPEG (misalnya dengan decoder WASM) atau menolaknya dengan pesan yang jelas. Yang tidak boleh: gagal tanpa pesan, atau menyimpan file yang tidak bisa diproses.
+- **Batas body 4,5 MB di Vercel** (bawaan Vercel Functions), sedangkan batas foto di UI 10 MB (`MAX_PHOTO_BYTES`). Browser biasanya sudah mengompres foto ke JPEG maksimal 1600 px sebelum diunggah (`lib/utils/image.ts`), jadi hasilnya jauh di bawah 4,5 MB. Yang bisa lolos tanpa kompresi adalah HEIC yang tidak bisa didekode browser desktop. Ada dua pilihan:
+  - batas upload di server di bawah 4,5 MB, dengan pesan error yang jelas;
+  - upload langsung dari browser ke Blob. Akibatnya foto mentah sudah tersimpan sebelum diproses, dan itu bertentangan dengan syarat blur di bawah.
+
+  Usulan: pakai batas di server.
+
+### Wajib sebelum rilis
+
+- **Blur wajah dan plat nomor** sebelum foto warga disimpan di produksi. Sampai fitur ini ada, produksi tidak boleh menerima foto asli warga. Dikerjakan bersama tim lain; koordinasinya di luar dokumen ini.
+- **Data batas wilayah semua kabupaten/kota** diimpor ke `regions.boundary`, lalu daerah laporan ditentukan dengan batas itu (`ST_Covers`). Penentuan dari pusat terdekat tidak boleh dipakai di produksi.
+
+Setup development: [`backend-dev.md`](backend-dev.md). Catatan perkembangan per fase: [`backend-notes.md`](backend-notes.md).
