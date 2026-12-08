@@ -1,0 +1,26 @@
+# Detector v2 training config, read by ml/notebooks/02_train_detector.ipynb and 03_evaluate.ipynb.
+# Data: RDD2022 + Indonesian RDDC2024-ID + PothRGBD + idanbaru, built by 05_data_v2.ipynb.
+# Keys are Ultralytics train() arguments, except the three marked "notebook only".
+model: ml/runs/detect/rdd_yolo26s_640/weights/best.pt   # fine-tune v1, do not start from COCO
+data: ml/data/v2/data.yaml
+imgsz: 640
+epochs: 40                 # v1 already knows RDD2022; this run adapts it
+patience: 15
+batch: 16
+workers: 2                 # 12 GB RAM: 4 workers crashed the v1 run
+cache: false
+seed: 0
+deterministic: true
+amp: true
+cos_lr: true
+close_mosaic: 10
+fliplr: 0.5
+flipud: 0.0
+plots: true
+project: ml/runs/detect
+name: v2_yolo26s_640       # 06_compare.ipynb looks for this run name
+
+# notebook only (not passed to Ultralytics)
+smoke_data: ml/data/v2_subset/data.yaml   # SMOKE=1 test data, from 05 with PREP_LIMIT set
+eval_data_dir: ml/data/v2                 # test.txt for 03_evaluate.ipynb
+onnx: detector_v2.onnx                    # export name in ml/weights/, keeps v1's detector.onnx

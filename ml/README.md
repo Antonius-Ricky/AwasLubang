@@ -56,6 +56,18 @@ Class ids in this copy:
 
 `China_Drone_*` images (top-down aerial) are excluded from training and evaluation.
 
+## Extra datasets for detector v2
+
+Under `ml/data/raw/<folder>/` (git-ignored). Inspected 2026-12-08.
+`ml/notebooks/05_data_v2.ipynb` combines them with RDD2022 into `ml/data/v2/`; `rajdalsaniya` is not used.
+
+| Folder | Source | Contents | Labels | Licence as published |
+|---|---|---|---|---|
+| `rddc2024-id` | github.com/endurancechallengeindonesia/RDDC2024-ID | 9,048 images, Indonesia, mostly motorcycle view; 1,947 have no label file | YOLO boxes: 0 longitudinal, 1 lateral, 2 alligator, **3 pothole, 4 other** (3 and 4 swapped vs RDD2022) | MIT file in the repository; it does not mention the images. None inside the download |
+| `pothrgbd` | Kaggle mahyeks | 1,000 close-up potholes (depth files unused) | YOLO polygons | MIT |
+| `idanbaru` | Kaggle idanbaru | 717 images, includes close-up and water-filled potholes | Pascal VOC, minor / medium / major pothole; first 665 graded by script per its notes | Open Database (contents: Database Contents) |
+| `rajdalsaniya` | Kaggle rajdalsaniya | 2,083 files from about 670 source images, already augmented (flips, rotation, noise) | YOLO boxes, pothole only | CC0 on Kaggle, but its `data.yaml` says `license: Private` |
+
 ## Licences
 
 - Dataset: CC BY-SA 4.0. Credit RDD2022 and the Kaggle copy wherever the model is published.
