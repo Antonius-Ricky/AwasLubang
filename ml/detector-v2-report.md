@@ -78,7 +78,7 @@ Major potholes reported as severe: **18% → 73%**. Major potholes missed entire
 Same architecture, so size and speed are unchanged. The service's memory use (about 1.35 GB) is dominated by the
 CLIP road gate, not the detector.
 
-## Known limits (report these honestly)
+## Known limits
 
 - **Indonesian pothole photos found: no improvement (17%).** In 184 of the 464 Indonesian test photos with a pothole,
   the largest pothole covers under 1% of the frame (video from a motorcycle); neither model finds those. The
