@@ -171,8 +171,8 @@ Semua response mengikuti tipe di `lib/types.ts`. Error selalu `{ code, message }
 | POST | `/reports/:id/fix-confirmations` (multipart) | `submitFixConfirmation` | cek radius 30 m, satu per device, klasifikasi mode `fix_confirmation`, lalu hitung ulang status. Kode error: `not_road`, `too_far`, `already_confirmed`, `not_applicable` |
 | POST | `/classify` (multipart: photo, context) | `classifyPhoto` | proxy ke service ML |
 | GET | `/provinces`, `/regions`, `/regions/:prov/:slug` | `lib/api/regions.ts` | |
-| GET | `/regions/lookup?lat=&lng=` | `resolveRegion` | `ST_Contains` ke `regions.boundary` |
-| GET | `/regions/:id/stats`, `/stats/national` | | dari view SQL + `region_daily_stats` |
+| GET | `/regions/lookup?lat=&lng=` | `resolveRegion` | `ST_Covers` ke `regions.boundary` (bagian 10) |
+| GET | `/stats/regions/:id`, `/stats/national` | `getRegionStats`, `getNationalStats` | dihitung dengan `computeStats()` (bagian 10) |
 | GET | `/leaderboard?metric=&view=&province=&minReports=&search=` | `getLeaderboard` | |
 | GET | `/places?q=` | `getPlaces` | fase 5 |
 | POST | `/routes/check` | `checkRoute` | fase 5: OSRM (alternatives) + logika buffer/skor dari `lib/domain/routeScore.ts` |
@@ -275,6 +275,15 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 - **Tabel login staf** (`users`, `sessions`, `auth_tokens`, `audit_log`) dibuat di Fase 3, bukan Fase 0.
 - **Batas wilayah (`regions.boundary`) belum ada datanya.** Kolomnya sudah dibuat. Sampai datanya diimpor, daerah sebuah laporan ditentukan dari pusat daerah terdekat, sama seperti mock. Cara ini hanya untuk development: dengan 18 daerah, laporan dari luar daerah-daerah itu akan masuk ke daerah yang salah (lihat "Wajib sebelum rilis").
 - **Klasifikasi foto lewat backend** (`/api/classify` memanggil `CLASSIFY_URL` dari server). File model ML tidak ada di git, jadi saat development tanpa `CLASSIFY_URL` backend memakai classifier mock. Di produksi hal itu ditolak. Karena itu `lib/server` boleh memuat `lib/mock/classifier`, hanya lewat `await import()`. `npm run check:boundaries` tetap menolak impor `lib/mock` lain dari kode server.
+
+### Perubahan dari Fase 1 (API baca)
+
+- **Statistik daerah di `/stats/regions/:id`**, bukan `/regions/:id/stats`. Next.js tidak bisa punya folder `[id]` dan `[provinceId]` di level yang sama di bawah `app/api/regions/`.
+- **Fungsi metadata ada di `lib/api/metadata.ts`**, khusus server (`import "server-only"`), dan membaca database langsung. `check:boundaries` mengizinkan file itu mengimpor `lib/server`, dan hanya file server di `app/` yang boleh mengimpornya.
+- **Filter, urutan, leaderboard, statistik nasional, dan laporan terdekat ada di `lib/domain`** (`reportQuery.ts`, `leaderboard.ts`, `regions.ts`, `stats.ts`) dan dipakai bersama oleh mock dan server. SQL hanya menyaring kolom yang tersimpan lebih dulu. `npm run db:check` membandingkan hasil API dengan mock.
+- **Daftar provinsi dan daerah di mode database diurutkan menurut nama**, karena database tidak menyimpan urutan tetap seperti di `lib/mock/geo.ts`.
+- **`/regions/lookup` memakai `ST_Covers`**, karena `ST_Contains` tidak mendukung tipe `geography`. Selama batas wilayah belum diimpor, server memakai pusat terdekat, kecuali saat `VERCEL_ENV=production`. Di produksi, titik di luar batas wilayah dijawab `404 outside_coverage`.
+- **Response API tidak di-cache** (`Cache-Control: no-store`), karena laporan berisi field per perangkat. Cache bisa ditambah nanti untuk endpoint yang tidak bergantung pada perangkat.
 
 ### Catatan untuk Fase 2 (upload foto)
 

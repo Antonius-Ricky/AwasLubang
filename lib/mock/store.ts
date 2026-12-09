@@ -9,12 +9,13 @@ import type {
   SubmitReportPayload,
   UpvoteResult,
 } from "@/lib/types";
-import { REQUIRED_CONFIRMATIONS, resolveRepairStatus, countsAsOpen } from "@/lib/domain/repairStatus";
+import { REQUIRED_CONFIRMATIONS, resolveRepairStatus } from "@/lib/domain/repairStatus";
 import { deriveSeverityAndDanger } from "@/lib/domain/classification";
-import { DUPLICATE_RADIUS_M, FIX_CONFIRM_RADIUS_M } from "@/lib/domain/limits";
-import { ageBucket, daysSince } from "@/lib/utils/days";
+import { FIX_CONFIRM_RADIUS_M } from "@/lib/domain/limits";
+import { nearbyOpenReports, queryReportList } from "@/lib/domain/reportQuery";
+import { nearestRegion } from "@/lib/domain/regions";
 import { buildSeed, type MockReport } from "./seed";
-import { REGIONS, REGION_SEEDS } from "./geo";
+import { REGIONS } from "./geo";
 import { mockClassify } from "./classifier";
 
 /**
@@ -106,40 +107,9 @@ export function allReports(deviceId: string): Report[] {
   return [...load().values()].map((m) => toReport(m, deviceId, now));
 }
 
-const DANGER_RANK = { high: 3, medium: 2, low: 1 } as const;
-
+/** Filters, sort and limit are the shared rules in lib/domain/reportQuery.ts (the server uses the same). */
 export function queryReports(filters: ReportFilters, deviceId: string): ReportList {
-  const now = Date.now();
-  const provinceOf = new Map(REGIONS.map((r) => [r.id, r.province_id]));
-  let items = allReports(deviceId).filter((r) => {
-    if (filters.danger?.length && !filters.danger.includes(r.danger_level)) return false;
-    if (filters.types?.length && !filters.types.includes(r.damage_type)) return false;
-    if (filters.status?.length && !filters.status.includes(r.status)) return false;
-    if (filters.regionId && r.region_id !== filters.regionId) return false;
-    if (filters.provinceId && provinceOf.get(r.region_id) !== filters.provinceId) return false;
-    if (filters.openOnly && !countsAsOpen(r.status)) return false;
-    if (filters.repairedOnly && r.status !== "repaired") return false;
-    if (filters.minUpvotes && r.upvotes < filters.minUpvotes) return false;
-    if (filters.age?.length && !filters.age.includes(ageBucket(daysSince(r.reported_at, now)))) return false;
-    if (filters.bbox) {
-      const [w, s, e, n] = filters.bbox;
-      if (r.lng < w || r.lng > e || r.lat < s || r.lat > n) return false;
-    }
-    return true;
-  });
-
-  const by = filters.sort ?? "newest";
-  items.sort((a, b) => {
-    if (by === "supports") return b.upvotes - a.upvotes;
-    if (by === "oldest_open") return Date.parse(a.reported_at) - Date.parse(b.reported_at);
-    if (by === "danger") return DANGER_RANK[b.danger_level] - DANGER_RANK[a.danger_level] || b.upvotes - a.upvotes;
-    if (by === "recently_repaired") return Date.parse(b.fixed_at ?? "0") - Date.parse(a.fixed_at ?? "0");
-    return Date.parse(b.reported_at) - Date.parse(a.reported_at);
-  });
-
-  const total = items.length;
-  if (filters.limit) items = items.slice(0, filters.limit);
-  return { items, total };
+  return queryReportList(allReports(deviceId), filters);
 }
 
 export function getReport(id: string, deviceId: string): Report | null {
@@ -241,26 +211,11 @@ export function submitFixConfirmation(
    New reports
 ------------------------------------------------------------------- */
 export function nearestRegionId(lat: number, lng: number): string {
-  let best = REGION_SEEDS[0]!.slug;
-  let bestD = Infinity;
-  for (const r of REGION_SEEDS) {
-    const d = distance(point([r.lng, r.lat]), point([lng, lat]), { units: "kilometers" });
-    if (d < bestD) {
-      bestD = d;
-      best = r.slug;
-    }
-  }
-  return best;
+  return (nearestRegion(REGIONS, lat, lng) ?? REGIONS[0]!).id;
 }
 
 export function findDuplicates(lat: number, lng: number, type: Report["damage_type"], deviceId: string): Report[] {
-  const here = point([lng, lat]);
-  return allReports(deviceId)
-    .filter((r) => r.damage_type === type && countsAsOpen(r.status))
-    .map((r) => ({ r, d: distance(here, point([r.lng, r.lat]), { units: "meters" }) }))
-    .filter((x) => x.d <= DUPLICATE_RADIUS_M)
-    .sort((a, b) => a.d - b.d)
-    .map((x) => x.r);
+  return nearbyOpenReports(allReports(deviceId), lat, lng, type);
 }
 
 export function createReport(payload: Omit<SubmitReportPayload, "photo"> & { photoUrl: string }, deviceId: string): Report {

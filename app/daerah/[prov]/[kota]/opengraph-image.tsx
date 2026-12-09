@@ -1,4 +1,4 @@
-import { getRegionForMetadata, getRegionStatsForMetadata } from "@/lib/api/regions";
+import { getRegionForMetadata, getRegionStatsForMetadata } from "@/lib/api/metadata";
 import { C, OG_SIZE, idNum, renderOg } from "@/lib/og";
 
 export const size = OG_SIZE;
@@ -7,8 +7,8 @@ export const alt = "Statistik jalan rusak per daerah di AwasLubang";
 
 export default async function Image({ params }: { params: Promise<{ prov: string; kota: string }> }) {
   const { prov, kota } = await params;
-  const region = getRegionForMetadata(prov, kota);
-  const s = region ? getRegionStatsForMetadata(region.id) : null;
+  const region = await getRegionForMetadata(prov, kota);
+  const s = region ? await getRegionStatsForMetadata(region.id) : null;
 
   if (!region || !s) {
     return renderOg({ body: <div style={{ display: "flex", fontFamily: "Display", fontSize: 96, textTransform: "uppercase" }}>Daerah tidak ditemukan</div> });
