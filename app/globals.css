@@ -191,3 +191,30 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):disabled,
 select:disabled {
   border-color: var(--line);
 }
+
+
+/* Government report: keep the generated document uniform when printed to PDF. */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  body * { visibility: hidden !important; }
+  #government-report-document,
+  #government-report-document * { visibility: visible !important; }
+  #government-report-document {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #000 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  #government-report-document section { break-inside: avoid; }
+  #government-report-document table { font-size: 8pt !important; }
+  #government-report-document th,
+  #government-report-document td { padding: 4px !important; }
+  #government-report-document a { color: #000 !important; }
+  .government-report { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: "/cek-rute", label: "Cek Rute" },
   { href: "/peta", label: "Peta" },
   { href: "/daerah", label: "Daerah" },
+  { href: "/admin/laporan", label: "Admin · Demo" },
 ] as const;
 
 export function SiteNav() {
