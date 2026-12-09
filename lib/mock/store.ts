@@ -1,6 +1,4 @@
-import { distance, point } from "@turf/turf";
 import type {
-  ClassificationResult,
   FixConfirmation,
   FixConfirmationResult,
   Report,
@@ -10,8 +8,8 @@ import type {
   UpvoteResult,
 } from "@/lib/types";
 import { REQUIRED_CONFIRMATIONS, resolveRepairStatus } from "@/lib/domain/repairStatus";
-import { deriveSeverityAndDanger } from "@/lib/domain/classification";
-import { FIX_CONFIRM_RADIUS_M } from "@/lib/domain/limits";
+import { acceptedFixConfirmation, judgeFixConfirmation, refuseFixConfirmation, refuseNotRoad } from "@/lib/domain/fixConfirmation";
+import { newReportFields } from "@/lib/domain/newReport";
 import { nearbyOpenReports, queryReportList } from "@/lib/domain/reportQuery";
 import { nearestRegion } from "@/lib/domain/regions";
 import { buildSeed, type MockReport } from "./seed";
@@ -147,64 +145,27 @@ export function submitFixConfirmation(
 ): FixConfirmationResult {
   const m = load().get(id);
   if (!m) throw new Error("not_found");
-  const report = toReport(m, deviceId);
 
-  if (report.status === "repaired") {
-    return { ok: false, code: "not_applicable", message: "Laporan ini sudah dikonfirmasi diperbaiki oleh warga." };
-  }
-  if (m.fix_confirmations.some((c) => c.deviceId === deviceId)) {
-    return {
-      ok: false,
-      code: "already_confirmed",
-      message: "Kamu sudah mengirim konfirmasi untuk laporan ini. Satu perangkat, satu konfirmasi. Terima kasih sudah peduli.",
-    };
-  }
-
-  // Server-side re-check of the location (the UI checks first, but never trust the client).
-  const distance_m = Math.round(distance(point([m.lng, m.lat]), point([input.position.lng, input.position.lat]), { units: "meters" }));
-  if (distance_m > FIX_CONFIRM_RADIUS_M) {
-    return {
-      ok: false,
-      code: "too_far",
-      distance_m,
-      message: `Kamu berada sekitar ${distance_m} m dari titik laporan. Konfirmasi hanya bisa dikirim dalam radius ${FIX_CONFIRM_RADIUS_M} m.`,
-    };
-  }
+  // The rules and messages are shared with the server (lib/domain/fixConfirmation.ts).
+  const refused = refuseFixConfirmation(toReport(m, deviceId), input.position);
+  if (refused) return refused;
 
   const classification = mockClassify(input.photoName, "fix_confirmation");
-  if (!classification.is_road) {
-    return { ok: false, code: "not_road", classification, message: classification.rejection_reason ?? "Foto ini tidak terdeteksi sebagai jalan" };
-  }
+  const notRoad = refuseNotRoad(classification);
+  if (notRoad) return notRoad;
 
-  const photo_verdict = classification.repair_verdict ?? "unclear";
-  const needs_human_review = classification.needs_human_review || photo_verdict !== input.verdict;
+  const judged = judgeFixConfirmation(classification, input.verdict);
   const entry: FixConfirmation = {
     id: `fc-${Date.now().toString(36)}`,
     deviceId,
     photo_url: input.photoUrl,
     verdict: input.verdict,
-    photo_verdict,
-    needs_human_review,
+    ...judged,
     created_at: new Date().toISOString(),
   };
   const next: MockReport = { ...m, fix_confirmations: [...m.fix_confirmations, entry] };
   save(next, persisted.created.some((c) => c.id === id));
-  const updated = toReport(next, deviceId);
-
-  let message: string;
-  if (needs_human_review) {
-    message =
-      photo_verdict === "unclear"
-        ? "Konfirmasi diterima, tapi fotonya belum jelas. Kami tinjau manual dulu sebelum dihitung."
-        : "Konfirmasi diterima, tapi pilihanmu dan isi foto tidak cocok. Kami tinjau manual dulu sebelum dihitung.";
-  } else if (updated.status === "repaired") {
-    message = "Terima kasih. Dua warga sudah mengonfirmasi: laporan ini resmi dihitung diperbaiki.";
-  } else if (updated.status === "disputed") {
-    message = "Terima kasih. Dua warga menyatakan masih rusak: klaim perbaikan kini disengketakan.";
-  } else {
-    message = "Terima kasih, konfirmasimu tercatat. Butuh satu warga lain untuk mengubah status.";
-  }
-  return { ok: true, report: updated, classification, counted: !needs_human_review, message };
+  return acceptedFixConfirmation(toReport(next, deviceId), classification, judged);
 }
 
 /* ------------------------------------------------------------------
@@ -219,35 +180,31 @@ export function findDuplicates(lat: number, lng: number, type: Report["damage_ty
 }
 
 export function createReport(payload: Omit<SubmitReportPayload, "photo"> & { photoUrl: string }, deviceId: string): Report {
-  const c: ClassificationResult = payload.classification;
-  const primary = c.detections[0]?.type ?? "pothole";
-  const { severity, danger_level } = deriveSeverityAndDanger(c.detections, {
-    causesAccidents: payload.causes_accidents,
-    isUnlit: !payload.is_lit,
-  });
+  // Type, severity, danger and defaults: the same rules as the server (lib/domain/newReport.ts).
+  const f = newReportFields(payload, payload.classification);
   const id = `AL-${Date.now().toString(36).toUpperCase()}`;
   const m: MockReport = {
     id,
-    lat: +payload.lat.toFixed(6),
-    lng: +payload.lng.toFixed(6),
+    lat: f.lat,
+    lng: f.lng,
     photo_url: payload.photoUrl,
     before_photo_url: payload.photoUrl,
-    damage_type: primary,
-    severity,
-    danger_level,
+    damage_type: f.damage_type,
+    severity: f.severity,
+    danger_level: f.danger_level,
     base_status: "pending_verification",
     reported_at: new Date().toISOString(),
     base_upvotes: 0,
     upvoters: [deviceId], // the reporter counts as the first "saya juga kena"
     fix_confirmations: [],
-    duration_estimate: payload.duration_estimate,
-    causes_accidents: payload.causes_accidents,
-    is_lit: payload.is_lit,
-    lane_position: payload.lane_position ?? "left",
-    road_authority: payload.road_authority,
+    duration_estimate: f.duration_estimate,
+    causes_accidents: f.causes_accidents,
+    is_lit: f.is_lit,
+    lane_position: f.lane_position,
+    road_authority: f.road_authority,
     region_id: nearestRegionId(payload.lat, payload.lng),
-    description: payload.description?.trim() || undefined,
-    needs_human_review: c.needs_human_review,
+    description: f.description,
+    needs_human_review: f.needs_human_review,
   };
   save(m, true);
   return toReport(m, deviceId);

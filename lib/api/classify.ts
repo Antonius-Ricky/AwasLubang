@@ -94,7 +94,7 @@ export async function classifyPhoto(file: File, context: ClassificationContext =
   if (USE_REAL_CLASSIFIER) return classifyWithService(file, context);
 
   if (!USE_MOCK) {
-    // TODO: replace with fetch() to real backend: POST /classify (multipart: photo, context) -> ClassificationResult
+    // POST /classify (multipart: photo, context) -> ClassificationResult. Stores nothing; refuses HEIC with a message.
     const form = new FormData();
     form.set("photo", file, file.name);
     form.set("context", context);

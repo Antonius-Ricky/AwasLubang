@@ -2,6 +2,116 @@
 
 Catatan perkembangan backend untuk sisi frontend dan ML. Entri terbaru ada di atas. Rencana lengkapnya di [`backend-plan.md`](backend-plan.md), cara menjalankan database lokal di [`backend-dev.md`](backend-dev.md).
 
+## Fase 2: API tulis (9 Desember 2026)
+
+### Ringkasnya
+
+- Alur `/lapor` dan konfirmasi perbaikan sekarang jalan ujung ke ujung di mode database (`NEXT_PUBLIC_USE_MOCK=false`): analisis foto, kirim laporan, "Saya juga kena", dan konfirmasi perbaikan sampai status "Diperbaiki".
+- **Mode default tetap mock.** UI dan deploy Vercel yang sekarang tidak berubah.
+- Foto selalu dianalisis ulang di server saat laporan atau konfirmasi dikirim. Hasil analisis dari browser tidak dikirim dan tidak dipercaya.
+- Aturan laporan baru dan konfirmasi perbaikan (jenis, keparahan, bahaya, radius 30 m, satu konfirmasi per perangkat, dan semua pesannya) pindah ke `lib/domain`, lalu dipakai bersama oleh mock dan server. Pesan di kedua mode jadi sama persis.
+- **Produksi belum menerima foto warga.** Di Vercel production, semua endpoint yang membawa foto menjawab `503 photos_disabled` sampai blur wajah dan plat nomor siap (lihat "Wajib sebelum rilis" di [`backend-plan.md`](backend-plan.md)).
+
+### Mencoba di lokal
+
+1. Jalankan `npm run db:migrate` untuk membuat tabel baru `rate_limits`.
+2. Di `.env.local`, isi `NEXT_PUBLIC_USE_MOCK=false`, lalu jalankan ulang `npm run dev`.
+3. Tanpa `CLASSIFY_URL`, server memakai classifier mock yang membaca nama file, sama seperti mode mock (aturannya di `lib/mock/classifier.ts`). Panel aturan dev tidak tampil di mode database.
+4. Foto yang dikirim tersimpan di `.data/photos`, yang tidak ikut git.
+5. Tombol "Dev: di lokasi" di dialog konfirmasi hanya ada di mode mock. Di mode database, palsukan lokasi lewat Chrome DevTools > Sensors (caranya di [`backend-dev.md`](backend-dev.md)).
+
+### Endpoint baru
+
+| Method | Path | Fungsi di `lib/api` |
+|---|---|---|
+| POST | `/api/classify` (multipart: `photo`, `context`) | `classifyPhoto` |
+| POST | `/api/reports` (multipart: `photo` dan field laporan) | `submitReport` |
+| POST | `/api/reports/:id/upvote` | `toggleUpvote` |
+| POST | `/api/reports/:id/fix-confirmations` (multipart: `photo`, `verdict`, `lat`, `lng`) | `submitFixConfirmation` |
+| GET | `/api/photos/:name` | foto yang tersimpan (hanya development) |
+
+Semua endpoint tulis butuh header `X-Device-Id`, yang selalu dikirim `apiFetch` (`lib/api/client.ts`).
+
+Penolakan konfirmasi perbaikan (`not_applicable`, `already_confirmed`, `too_far`, `not_road`) tetap berupa jawaban `200` dengan `ok: false`, sama seperti mock, karena dialognya menampilkan masing-masing. Error lain berbentuk `{ code, message }` dan tampil apa adanya lewat `ApiError`:
+
+- `400 device_required`: header `X-Device-Id` tidak ada atau tidak valid.
+- `400 invalid_input`: ada field form yang tidak valid. Pesannya menyebut nama field-nya.
+- Foto: `400 photo_required`, `413 photo_too_large` (di atas 4 MB), `415 unsupported_photo` (menurut isi file bukan JPG, PNG, atau WEBP), `415 heic_not_supported`, dan `422 invalid_photo` (rusak atau terlalu kecil).
+- `422 not_road`: `POST /api/reports` dengan foto yang bukan jalan.
+- `422 outside_coverage`: `POST /api/reports` dari luar batas wilayah (hanya di produksi).
+- `429 rate_limited`: terlalu banyak permintaan dalam satu jam. Ada header `Retry-After`.
+- `503 photos_disabled` (produksi) dan `503 storage_unavailable` (Vercel preview, karena Vercel Blob belum dipasang).
+- Layanan analisis foto: `503 classifier_unavailable`, `503 classifier_unreachable`, `504 timeout`, `502 classify_failed`, dan `502 invalid_response`.
+
+### Batas per jam
+
+| Aksi | Per perangkat | Per jaringan |
+|---|---|---|
+| Analisis foto (`/classify`) | 40 | 200 |
+| Laporan baru | 10 | 50 |
+| Konfirmasi perbaikan | 10 | 50 |
+| "Saya juga kena" | 60 | 300 |
+
+Jaringan dihitung dari IP pengirim yang di-hash, jadi alamat IP tidak disimpan. Batas per jaringan lebih longgar karena banyak HP berbagi satu IP operator seluler. Permintaan yang ditolak tetap ikut dihitung.
+
+### Hasil pengecekan
+
+- `npm run db:write-check` (baru) mengirim laporan, dukungan, dan konfirmasi lewat route handler persis seperti browser, lalu membandingkan setiap jawaban dengan mock. Ke-36 pengecekannya lolos:
+  - Request yang ditolak (tanpa perangkat, HEIC, SVG, field kurang, bukan jalan) tidak menyimpan apa pun.
+  - Laporan baru sama dengan mock di setiap field. Foto tersimpan tanpa EXIF, jadi posisi GPS dan merek HP hilang.
+  - Urutan "Saya juga kena", termasuk dua ketukan bersamaan dari satu perangkat.
+  - Konfirmasi perbaikan dari "terlalu jauh" sampai "Diperbaiki".
+  - "Disengketakan" setelah klaim instansi. Klaimnya diisi langsung di database, karena endpoint klaim baru dibuat di Fase 3.
+  - Dua konfirmasi bersamaan dari satu perangkat hanya tersimpan satu, dan tidak ada foto yang tertinggal tanpa laporan.
+  - Batas per perangkat dan per jaringan.
+
+  Data ujinya dihapus lagi di akhir.
+- `npm run db:check` tetap lolos semua, termasuk perbandingan API baca dengan mock.
+- Dicek manual di browser dengan mode database:
+  - `/lapor` dari foto sampai "Laporan terkirim", lalu halaman laporannya dengan foto dari `/api/photos`.
+  - "Saya juga kena" dimatikan lalu dinyalakan lagi.
+  - Konfirmasi perbaikan dari dua perangkat sampai "Diperbaiki", dengan foto sebelum dan sesudah.
+  - Pesan untuk foto HEIC.
+
+  Tidak ada error di log server maupun console. Laporan uji itu sudah dihapus dari database lokal.
+- `next build` sempat memberi peringatan karena akses file yang dinamis di `lib/server/storage.ts`. Akses itu membuat seluruh isi project ikut dipaketkan ke setiap function di Vercel. Sudah diperbaiki: akses file itu hanya jalan saat development dan ditandai `turbopackIgnore`, sehingga build sekarang tanpa peringatan.
+- Empat cek wajib lolos: `npx tsc --noEmit`, `npm test` (146 tes, 54 di antaranya baru), `npm run check:boundaries`, dan `CI=1 npm run build`.
+
+### Yang berubah di luar folder backend
+
+- `lib/mock/store.ts`: `createReport` dan `submitFixConfirmation` sekarang memakai `lib/domain/newReport.ts` dan `lib/domain/fixConfirmation.ts`. Perilaku dan pesannya tidak berubah.
+- `lib/mock/classifier.ts` dan `lib/api/submit.ts`: pesan "Foto ini tidak terdeteksi sebagai jalan" sekarang diambil dari `NOT_ROAD_MESSAGE` di `lib/domain/classification.ts`.
+- `lib/domain/limits.ts`: konstanta baru `MAX_DESCRIPTION_CHARS = 500` untuk validasi deskripsi di server. `DetailsStep.tsx` masih punya `MAX_DESCRIPTION = 500` sendiri. Nilainya sama, dan bisa diganti dengan impor kapan saja.
+- Komentar `TODO` di `lib/api` untuk endpoint tulis diganti dengan catatan endpoint-nya. Yang tersisa hanya cek rute dan pencarian tempat (Fase 5).
+- `.gitignore`: folder `.data/` untuk foto lokal.
+
+### Untuk frontend
+
+Tidak ada UI yang diubah. Beberapa hal yang mungkin perlu disesuaikan:
+
+- **Teks di langkah foto** menyebut "JPG, PNG, WEBP, atau HEIC, maks 10 MB". Server menerima maksimal 4 MB setelah foto dikompres browser, karena batas body di Vercel 4,5 MB. Foto yang sudah dikompres jauh di bawah itu. HEIC yang bisa dibaca browser ikut dikompres jadi JPEG. HEIC yang tidak bisa dibaca browser ditolak server dengan pesan yang menjelaskan cara mengirim JPG.
+- **Foto contoh SVG** ditolak server (`415 unsupported_photo`). Di mode database, pakai foto JPG atau PNG.
+- **`outside_coverage` di langkah lokasi** masih tidak tampil (catatan Fase 1). Di produksi, `POST /api/reports` sekarang juga menolak titik di luar wilayah (422) dengan pesan yang sama. Jadi warga baru melihat pesannya saat mengirim.
+
+### Untuk ML (`ml/service`)
+
+- Server memanggil `POST {CLASSIFY_URL}/classify` dengan multipart `photo` dan `context`, sama seperti browser memanggil service sekarang. Fotonya sudah diproses server: JPEG, maksimal 1600 px, tanpa EXIF, dengan nama file `photo.jpg`. Nama file asli dari warga tidak dikirim.
+- **Header rahasia.** Kalau `CLASSIFY_KEY` diisi, server mengirim header `X-Classify-Key`. `ml/service` belum memeriksanya. Sebelum service dipasang di VPS untuk produksi, service perlu menolak request tanpa header yang benar (misalnya dengan `401`).
+- **`model_version` (opsional).** Kalau response menyertakan `model_version`, server menyimpannya di kolom `model_version` laporan dan konfirmasi untuk audit. Kalau tidak ada, yang tersimpan `ml-service`. Hasil classifier mock tersimpan sebagai `mock-filename`.
+- Batas waktunya 30 detik. Error `413`, `415`, dan `422` dari service yang berbentuk `{ code, message }` diteruskan apa adanya ke warga. Error lain dijawab `502 classify_failed`.
+- Panggilan dari server tidak butuh CORS (`CLASSIFY_ALLOWED_ORIGINS`). Di mode database, isi `CLASSIFY_URL` dan biarkan `NEXT_PUBLIC_CLASSIFY_URL` kosong. Kalau keduanya menunjuk ke tempat berbeda, hasil di langkah foto bisa tidak sama dengan hasil saat kirim, karena server selalu menganalisis ulang.
+
+### Berbeda dari rencana
+
+- **Laporan dengan `needs_human_review` masih ikut dihitung di statistik**, sama seperti mock. Antrean moderator baru ada di Fase 3. Konfirmasi perbaikan yang perlu ditinjau sudah tidak dihitung (`review_status = pending`), sesuai aturan status.
+- **Server tidak menolak laporan duplikat.** Langkah lokasi sudah menampilkan laporan terdekat sebelum kirim (`/api/reports/nearby`), sama seperti mock.
+- **Foto belum bisa disimpan di Vercel.** Vercel Blob dipasang bersama persiapan produksi, setelah blur siap. Sampai saat itu, satu-satunya fitur tulis yang jalan di Vercel adalah "Saya juga kena".
+- **HEIC ditolak, belum dikonversi.** Decoder HEIC (misalnya versi WASM) bisa ditambah nanti kalau penolakan ini sering terjadi.
+
+### Berikutnya
+
+Fase 3: login dan dasbor staf. Isinya tabel auth, undangan lewat email, `/masuk`, `/dasbor`, antrean review untuk laporan dan konfirmasi yang perlu ditinjau, klaim perbaikan oleh petugas, dan audit log. Layanan emailnya masih perlu diputuskan.
+
 ## Fase 1: API baca (8 Desember 2026)
 
 ### Ringkasnya

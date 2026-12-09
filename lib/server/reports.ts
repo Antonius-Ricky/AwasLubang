@@ -5,6 +5,7 @@ import { nearbyOpenReports, queryReportList } from "@/lib/domain/reportQuery";
 import { getDb } from "./db/client";
 import { toDomainConfirmations } from "./db/mappers";
 import { fixConfirmations, regions, reports, upvotes, type FixConfirmationRow, type ReportRow } from "./db/schema";
+import { photoUrl } from "./storage";
 
 /**
  * Reports as the API contract (lib/types.ts Report), read from the database.
@@ -17,9 +18,6 @@ import { fixConfirmations, regions, reports, upvotes, type FixConfirmationRow, t
  * `viewer` is the device hash of the caller (lib/server/http.ts viewerHash), or
  * null for an anonymous caller.
  */
-
-/** Photo keys are public paths in the seed. Phase 2 (uploads) maps storage keys to URLs here. */
-const photoUrl = (key: string) => key;
 
 const iso = (d: Date | null) => d?.toISOString();
 

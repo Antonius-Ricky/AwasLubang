@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HttpError, respond, viewerHash } from "./http";
+import { HttpError, networkHash, requireDevice, respond, viewerHash } from "./http";
 
 const body = async (res: Response) => ({ status: res.status, json: await res.json(), cache: res.headers.get("cache-control") });
 
@@ -15,6 +15,15 @@ describe("respond", () => {
       throw new HttpError(404, "not_found", "Laporan tidak ditemukan.");
     });
     expect(await body(res)).toEqual({ status: 404, json: { code: "not_found", message: "Laporan tidak ditemukan." }, cache: "no-store" });
+  });
+
+  it("sends the extra headers of an HttpError, without letting them make the reply cacheable", async () => {
+    const res = await respond(async () => {
+      throw new HttpError(429, "rate_limited", "Coba lagi nanti.", { "Retry-After": "120", "Cache-Control": "public, max-age=60" });
+    });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("120");
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("answers 503 when the database cannot be reached, also when the driver error is wrapped", async () => {
@@ -56,5 +65,29 @@ describe("viewerHash", () => {
     expect(viewerHash(request())).toBeNull();
     expect(viewerHash(request("short"))).toBeNull();
     expect(viewerHash(request("<script>alert(1)</script>"))).toBeNull();
+  });
+});
+
+describe("requireDevice and networkHash", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const request = (headers: Record<string, string>) => new Request("http://localhost/api/reports", { method: "POST", headers });
+
+  it("requires a device id for a write", () => {
+    vi.stubEnv("DEVICE_SALT", "test-salt-only-for-unit-tests-0123456789");
+    expect(requireDevice(request({ "X-Device-Id": "0b9f6c2e-3a41-4c55-9d7e-2f6a1b8c9d0e" }))).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => requireDevice(request({}))).toThrow(expect.objectContaining({ status: 400, code: "device_required" }));
+    expect(() => requireDevice(request({ "X-Device-Id": "x" }))).toThrow(HttpError);
+  });
+
+  it("hashes the first forwarded address, so no IP address is kept", () => {
+    vi.stubEnv("DEVICE_SALT", "test-salt-only-for-unit-tests-0123456789");
+    const first = networkHash(request({ "X-Forwarded-For": "203.0.113.7, 10.0.0.1" }));
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(first).not.toContain("203.0.113.7");
+    expect(networkHash(request({ "X-Forwarded-For": "203.0.113.7" }))).toBe(first);
+    expect(networkHash(request({ "X-Real-IP": "203.0.113.7" }))).toBe(first);
+    expect(networkHash(request({ "X-Forwarded-For": "203.0.113.8" }))).not.toBe(first);
+    // A device id that happens to equal an address must not share its counter.
+    expect(networkHash(request({}))).not.toBe(first);
   });
 });

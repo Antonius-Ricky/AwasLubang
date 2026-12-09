@@ -2,8 +2,8 @@ import { errorResponse } from "@/lib/server/http";
 
 /**
  * Any other /api path: a JSON 404 the UI can show, instead of the HTML 404 page.
- * Covers the endpoints of later phases too (upvote, fix confirmation, classify,
- * places, route check) until they exist.
+ * Covers the endpoints of later phases too (places and route check, Phase 5)
+ * until they exist.
  */
 const missing = () => errorResponse(404, "not_found", "Alamat API ini tidak ada atau fiturnya belum tersedia di server.");
 

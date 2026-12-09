@@ -6,12 +6,13 @@ import { hashDeviceId } from "./device";
  * lib/api/client.ts shows to the user as is.
  */
 
-/** An error that becomes a reply with this status, code and message. */
+/** An error that becomes a reply with this status, code and message (and extra headers, e.g. Retry-After). */
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly headers: Record<string, string> = {},
   ) {
     super(message);
     this.name = "HttpError";
@@ -20,17 +21,14 @@ export class HttpError extends Error {
 
 export const notFound = (message: string) => new HttpError(404, "not_found", message);
 
-/** For an endpoint of a later phase that is not built yet. */
-export const notAvailableYet = () => errorResponse(501, "not_implemented", "Fitur ini belum tersedia di server.");
-
 /**
  * Replies are never stored by browsers or the CDN: reports carry per-device
  * fields (upvoted_by_me, confirmed_by_me), and data changes with every report.
  */
 const HEADERS = { "Cache-Control": "no-store" };
 
-export function errorResponse(status: number, code: string, message: string): Response {
-  return Response.json({ code, message }, { status, headers: HEADERS });
+export function errorResponse(status: number, code: string, message: string, headers: Record<string, string> = {}): Response {
+  return Response.json({ code, message }, { status, headers: { ...headers, ...HEADERS } });
 }
 
 /** Runs a handler: what it returns is sent as JSON 200, what it throws as `{ code, message }`. */
@@ -38,7 +36,7 @@ export async function respond(run: () => Promise<unknown>): Promise<Response> {
   try {
     return Response.json(await run(), { headers: HEADERS });
   } catch (e) {
-    if (e instanceof HttpError) return errorResponse(e.status, e.code, e.message);
+    if (e instanceof HttpError) return errorResponse(e.status, e.code, e.message, e.headers);
     console.error("[api]", e);
     if (isDatabaseUnavailable(e)) {
       return errorResponse(503, "db_unavailable", "Server sedang tidak bisa membaca data. Coba lagi sebentar lagi.");
@@ -72,4 +70,25 @@ const DEVICE_ID = /^[A-Za-z0-9_-]{8,100}$/;
 export function viewerHash(request: Request): string | null {
   const id = request.headers.get("x-device-id")?.trim();
   return id && DEVICE_ID.test(id) ? hashDeviceId(id) : null;
+}
+
+/**
+ * The sender's device for a write (one support, one confirmation per device).
+ * lib/api always sends X-Device-Id; without it there is nothing to count against.
+ */
+export function requireDevice(request: Request): string {
+  const hash = viewerHash(request);
+  if (!hash) throw new HttpError(400, "device_required", "Perangkat tidak dikenali. Muat ulang halaman, lalu coba lagi.");
+  return hash;
+}
+
+/**
+ * The sender's network, hashed like a device id so no IP address is stored.
+ * On Vercel, x-forwarded-for is set by the platform (a client cannot fake it);
+ * locally it is whatever Next.js saw, which is fine for development.
+ */
+export function networkHash(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
+  return hashDeviceId(`ip:${ip}`);
 }

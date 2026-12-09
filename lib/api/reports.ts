@@ -44,7 +44,7 @@ export async function getReportById(id: string): Promise<Report | null> {
 /** "Saya juga kena": toggles this device's support. */
 export async function toggleUpvote(id: string): Promise<UpvoteResult> {
   if (!USE_MOCK) {
-    // TODO: replace with fetch() to real backend: POST /reports/:id/upvote (server enforces one per device)
+    // POST /reports/:id/upvote (one per device, rate-limited)
     return apiFetch<UpvoteResult>(`/reports/${encodeURIComponent(id)}/upvote`, { method: "POST" });
   }
   await mockLatency(300, 700);
@@ -63,8 +63,8 @@ export async function findDuplicateReports(lat: number, lng: number, type: Damag
 
 export async function submitFixConfirmation(id: string, payload: FixConfirmationPayload): Promise<FixConfirmationResult> {
   if (!USE_MOCK) {
-    // TODO: replace with fetch() to real backend: POST /reports/:id/fix-confirmations (multipart: photo, verdict, lat, lng)
-    // The server must re-run classification and the 30 m location check itself.
+    // POST /reports/:id/fix-confirmations (multipart: photo, verdict, lat, lng). The server classifies the photo
+    // again and re-checks the 30 m radius; refusals come back as { ok: false } like the mock's.
     const form = new FormData();
     form.set("photo", payload.photo, payload.photoName);
     form.set("verdict", payload.verdict);

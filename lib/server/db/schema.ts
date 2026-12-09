@@ -184,6 +184,26 @@ export const fixConfirmations = pgTable(
   ],
 );
 
+/**
+ * Requests counted per hour for the anonymous write endpoints (lib/server/rateLimit.ts).
+ * `key_hash` is the HMAC of a device id or of an IP address, never the raw value.
+ * Rows older than a day are deleted as new ones come in.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    /** "<action>:device" or "<action>:network", e.g. "report:network". */
+    bucket: text("bucket").notNull(),
+    keyHash: text("key_hash").notNull(),
+    windowStart: ts("window_start").notNull(),
+    hits: integer("hits").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: "rate_limits_pkey", columns: [t.bucket, t.keyHash, t.windowStart] }),
+    index("rate_limits_window_start_idx").on(t.windowStart),
+  ],
+);
+
 export type ProvinceRow = typeof provinces.$inferSelect;
 export type RegionRow = typeof regions.$inferSelect;
 export type ReportRow = typeof reports.$inferSelect;
