@@ -1,0 +1,25 @@
+# Local development database: PostgreSQL 17 + PostGIS 3.5.
+#   npm run db:up     start it and wait until it is healthy
+#   npm run db:down   stop it (data stays in the volume)
+# Production does not use this file (Vercel + a hosted Postgres with PostGIS).
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    container_name: awaslubang-db
+    environment:
+      POSTGRES_USER: awaslubang
+      POSTGRES_PASSWORD: awaslubang
+      POSTGRES_DB: awaslubang
+    ports:
+      # Host port 5433 so it does not clash with another local Postgres on 5432.
+      - "5433:5432"
+    volumes:
+      - awaslubang-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U awaslubang -d awaslubang"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  awaslubang-db:

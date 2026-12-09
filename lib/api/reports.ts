@@ -13,7 +13,7 @@ import { ApiError, apiFetch, mockLatency, toQuery } from "./client";
 import * as mock from "@/lib/mock/store";
 import { blobToDataUrl } from "@/lib/mock/files";
 
-export { FIX_CONFIRM_RADIUS_M, DUPLICATE_RADIUS_M } from "@/lib/mock/store";
+export { FIX_CONFIRM_RADIUS_M, DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
 
 export async function getReports(filters: ReportFilters = {}): Promise<ReportList> {
   if (!USE_MOCK) {

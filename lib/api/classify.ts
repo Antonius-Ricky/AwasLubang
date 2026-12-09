@@ -1,11 +1,12 @@
 import type { ClassificationContext, ClassificationResult } from "@/lib/types";
 import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
+import { MAX_PHOTO_BYTES } from "@/lib/domain/limits";
 import { ApiError, apiFetch, mockLatency } from "./client";
 import { CLASSIFIER_RULES, mockClassify } from "@/lib/mock/classifier";
 
 export const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
-export const MAX_BYTES = 10 * 1024 * 1024;
+export const MAX_BYTES = MAX_PHOTO_BYTES;
 
 /**
  * Classifier-only switch. When NEXT_PUBLIC_CLASSIFY_URL is set (e.g. http://localhost:8000),
