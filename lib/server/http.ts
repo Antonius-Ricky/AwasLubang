@@ -31,10 +31,22 @@ export function errorResponse(status: number, code: string, message: string, hea
   return Response.json({ code, message }, { status, headers: { ...headers, ...HEADERS } });
 }
 
+/** A handler result that also sets cookies (staff login and logout, lib/server/sessions.ts). */
+export class WithCookies {
+  constructor(
+    readonly body: unknown,
+    readonly cookies: readonly string[],
+  ) {}
+}
+
 /** Runs a handler: what it returns is sent as JSON 200, what it throws as `{ code, message }`. */
 export async function respond(run: () => Promise<unknown>): Promise<Response> {
   try {
-    return Response.json(await run(), { headers: HEADERS });
+    const result = await run();
+    if (!(result instanceof WithCookies)) return Response.json(result, { headers: HEADERS });
+    const res = Response.json(result.body, { headers: HEADERS });
+    for (const cookie of result.cookies) res.headers.append("Set-Cookie", cookie);
+    return res;
   } catch (e) {
     if (e instanceof HttpError) return errorResponse(e.status, e.code, e.message, e.headers);
     console.error("[api]", e);
@@ -88,7 +100,14 @@ export function requireDevice(request: Request): string {
  * locally it is whatever Next.js saw, which is fine for development.
  */
 export function networkHash(request: Request): string {
+  return hashDeviceId(`ip:${clientIp(request) ?? "unknown"}`);
+}
+
+/**
+ * The sender's IP address, as networkHash() reads it. Stored only for staff
+ * (sessions, audit log), never for citizens.
+ */
+export function clientIp(request: Request): string | null {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
-  return hashDeviceId(`ip:${ip}`);
+  return (forwarded || request.headers.get("x-real-ip")?.trim() || null)?.slice(0, 100) ?? null;
 }

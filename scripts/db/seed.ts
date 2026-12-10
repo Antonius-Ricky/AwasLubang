@@ -11,12 +11,16 @@
  *
  * Report dates are anchored to the day the seed runs (the mock regenerates them
  * relative to "today"), so re-seed when comparing pages with the mock on another day.
+ *
+ * A reset keeps staff accounts, their sessions and their scopes (scopes in a
+ * region the seed no longer has are dropped). The audit log is emptied with the
+ * reports it points at.
  */
 import { sql } from "drizzle-orm";
 import { PROVINCES, REGIONS } from "@/lib/mock/geo";
 import { buildSeed } from "@/lib/mock/seed";
 import { closeDb, getDb } from "@/lib/server/db/client";
-import { fixConfirmations, provinces, regions, reports, upvotes } from "@/lib/server/db/schema";
+import { fixConfirmations, provinces, regions, reports, upvotes, userScopes, type UserScopeRow } from "@/lib/server/db/schema";
 import { deviceSalt, hashDeviceId } from "@/lib/server/device";
 import { clearLocalPhotos } from "@/lib/server/storage";
 import { describeDatabaseUrl, isLocalDatabaseUrl, loadLocalEnv, requireDatabaseUrl } from "./env";
@@ -32,10 +36,15 @@ async function main(): Promise<void> {
   }
   const salt = deviceSalt();
   const db = getDb();
+  let scopes: UserScopeRow[] = [];
 
   if (reset) {
-    console.log(`Reset ${where}: emptying fix_confirmations, upvotes, reports, regions, provinces, rate_limits...`);
-    await db.execute(sql`TRUNCATE fix_confirmations, upvotes, reports, regions, provinces, rate_limits`);
+    console.log(
+      `Reset ${where}: emptying reports (with their supports and confirmations), regions, provinces, ` +
+        "rate limits and the audit log. Staff accounts stay.",
+    );
+    scopes = await db.select().from(userScopes);
+    await db.execute(sql`TRUNCATE fix_confirmations, upvotes, reports, user_scopes, regions, provinces, rate_limits, audit_log`);
     const removed = await clearLocalPhotos();
     if (removed) console.log(`Removed ${removed} uploaded photo(s) from the local photo folder.`);
   } else {
@@ -56,6 +65,9 @@ async function main(): Promise<void> {
     for (const part of chunks(rows.reports)) await tx.insert(reports).values(part);
     for (const part of chunks(rows.fixConfirmations)) await tx.insert(fixConfirmations).values(part);
     for (const part of chunks(rows.upvotes)) await tx.insert(upvotes).values(part);
+    const known = new Set(rows.regions.map((r) => r.id));
+    const kept = scopes.filter((s) => known.has(s.regionId));
+    if (kept.length) await tx.insert(userScopes).values(kept);
   });
 
   console.log(

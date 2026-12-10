@@ -21,7 +21,13 @@
     "db:seed": "tsx scripts/db/seed.ts",
     "db:reset": "tsx scripts/db/seed.ts --reset",
     "db:check": "tsx scripts/db/check.ts",
-    "db:write-check": "tsx scripts/db/write-check.ts"
+    "db:write-check": "tsx scripts/db/write-check.ts",
+    "db:staff-check": "tsx scripts/db/staff-check.ts",
+    "staff:create-admin": "tsx scripts/staff/create-admin.ts",
+    "staff:reset-link": "tsx scripts/staff/reset-link.ts"
+  },
+  "engines": {
+    "node": "24.x"
   },
   "dependencies": {
     "@turf/turf": "7.4.0",
