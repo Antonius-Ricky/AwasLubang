@@ -14,6 +14,8 @@ import * as schema from "./schema";
  * connections (default 5).
  */
 export type Db = NodePgDatabase<typeof schema>;
+/** The database or an open transaction (getDb().transaction(async (tx) => ...)). */
+export type Executor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const cache = globalThis as unknown as { __awaslubangPool?: Pool; __awaslubangDb?: Db };
 

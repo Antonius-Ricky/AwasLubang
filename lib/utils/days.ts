@@ -104,4 +104,16 @@ export function formatDate(d: DateInput): string {
   return new Date(toMs(d)).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
 }
 
+/** "10 Des 2026, 14.05" (WIB), for times staff act on: link expiry, the audit log. */
+export function formatDateTime(d: DateInput): string {
+  return new Date(toMs(d)).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  });
+}
+
 export const DAY_MS = MS_PER_DAY;

@@ -4,14 +4,17 @@ import type {
   DamageType,
   DangerLevel,
   DurationEstimate,
+  HideReason,
   LanePosition,
   LeaderboardMetric,
   RepairVerdict,
   ReportStatus,
   RoadAuthority,
   Severity,
+  StaffRole,
   VehicleMode,
 } from "@/lib/types";
+import type { AuditAction } from "@/lib/domain/staff";
 
 /** Indonesian UI labels for API enums. Keep enums in English, copy here. */
 
@@ -109,4 +112,38 @@ export const VEHICLE_LABEL: Record<VehicleMode, string> = {
   motor: "Motor",
   mobil: "Mobil",
   sepeda: "Sepeda",
+};
+
+/* Staff dashboard */
+
+export const ROLE_LABEL: Record<StaffRole, string> = {
+  admin: "Admin",
+  moderator: "Moderator",
+  petugas: "Petugas dinas",
+};
+
+export const HIDE_REASON_LABEL: Record<HideReason, string> = {
+  spam: "Spam",
+  abuse: "Kasar atau menyerang orang",
+  not_road_damage: "Bukan kerusakan jalan",
+  duplicate: "Laporan ganda",
+  private_info: "Memuat data pribadi",
+  other: "Lainnya",
+};
+
+export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
+  "report.verify": "Memverifikasi laporan",
+  "report.hide": "Menyembunyikan laporan",
+  "report.start_repair": "Menandai dalam perbaikan",
+  "report.claim_fix": "Mengklaim perbaikan",
+  "fix_confirmation.accept": "Menerima konfirmasi perbaikan",
+  "fix_confirmation.reject": "Menolak konfirmasi perbaikan",
+  "staff.invite": "Mengundang staf",
+  "staff.invite_revoke": "Mencabut undangan",
+  "staff.join": "Bergabung lewat undangan",
+  "staff.update": "Mengubah akun staf",
+  "staff.reset_link": "Membuat link reset password",
+  "auth.login": "Masuk",
+  "auth.password_reset": "Mengganti password lewat link reset",
+  "auth.password_change": "Mengganti password",
 };

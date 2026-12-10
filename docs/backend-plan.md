@@ -251,7 +251,7 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 | Lokasi backend | Repo yang sama, Next.js Route Handlers. |
 | Hosting | **Vercel.** Database dan foto memakai layanan terkelola (lihat di bawah); service ML dan OSRM tetap di VPS terpisah. |
 | Pembagian tugas | Backend dan login: arlxaa. Frontend dan ML: Antonius-Ricky. |
-| Email (undangan, reset password) | Belum diputuskan; baru dibutuhkan di Fase 3. |
+| Email (undangan, reset password) | Tanpa layanan email: admin menyalin link undangan dan reset dari dasbor, lalu mengirimkannya sendiri (diputuskan di Fase 3). |
 
 ### Dampak hosting di Vercel
 
@@ -297,7 +297,23 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 - **Aturan bersama di `lib/domain`**: `newReport.ts` (jenis, keparahan, bahaya, dan nilai default laporan baru) dan `fixConfirmation.ts` (urutan pengecekan, penilaian foto, dan pesan). Mock dan server memakai fungsi yang sama.
 - **Aman dari dua request bersamaan.** Toggle dukungan mengunci baris laporan. Konfirmasi kedua dari perangkat yang sama ditolak constraint UNIQUE, dijawab `already_confirmed`, dan fotonya dihapus.
 - **`POST /reports` dari luar wilayah dijawab `422 outside_coverage`** (bukan 404 seperti `/regions/lookup`), dan hanya terjadi di produksi.
-- **Berbeda dari bagian 5 dan 6.** Server tidak menolak laporan duplikat, karena UI sudah menampilkan laporan terdekat sebelum kirim. Laporan dengan `needs_human_review` masih dihitung di statistik sampai antrean moderator ada di Fase 3.
+- **Berbeda dari bagian 5 dan 6.** Server tidak menolak laporan duplikat, karena UI sudah menampilkan laporan terdekat sebelum kirim. Laporan dengan `needs_human_review` masih dihitung di statistik sampai antrean moderator ada di Fase 3. Sejak Fase 3, laporan itu tidak dihitung sampai diperiksa staf.
+
+### Perubahan dari Fase 3 (login dan dasbor staf)
+
+- **Undangan dan reset password tanpa email.** Admin menyalin link dari dasbor dan mengirimkannya sendiri. Admin pertama, dan link reset untuk admin yang lupa password, dibuat lewat script: `npm run staff:create-admin` dan `npm run staff:reset-link`. Halaman `/masuk/lupa` dan endpoint `forgot-password` tidak dibuat.
+- **Link sekali pakai dengan rahasia di fragment URL** (`/masuk/undangan#t=…`), supaya rahasianya tidak tercatat di log server dan tidak bocor lewat header `Referer`. Undangan berlaku 72 jam. Link reset berlaku 24 jam, bukan 1 jam, karena dikirim manual. Database hanya menyimpan SHA-256 dari rahasia link dan token sesi.
+- **Password memakai argon2id bawaan Node** (`crypto.argon2`, Node 24.7 ke atas), tanpa paket npm tambahan. `package.json` mengunci Node 24 lewat `engines`.
+- **Endpoint auth sedikit berbeda dari bagian 4.** Ganti password memakai `POST /api/auth/password` dengan `{ current_password, new_password }`. Ada tambahan `POST /api/auth/invite` (membaca isi undangan), `DELETE /api/admin/invites/:id`, `POST /api/admin/users/:id/reset-link`, dan `GET /api/admin/audit-log`. Endpoint kerja staf ada di `/api/staff/...`. Daftar lengkapnya di catatan Fase 3 ([`backend-notes.md`](backend-notes.md)).
+- **Batas login**: 5 kali gagal per 15 menit untuk satu email dari satu jaringan, ditambah 50 kali gagal per 15 menit per jaringan. Hitungannya disimpan di tabel `rate_limits`.
+- **Sesi sesuai bagian 4**, ditambah cookie penanda `al_staff` tanpa rahasia, supaya browser warga tidak memanggil `/api/auth/me`.
+- **Klaim perbaikan hanya oleh petugas**, admin dan moderator tidak. Tombol klaim ada di `/dasbor` dan di halaman laporan (`RepairActions`).
+- **Wilayah petugas** adalah pasangan daerah dan jenis jalan (tabel `user_scopes`). Laporan dengan jenis jalan `unknown` masuk ke semua wilayah di daerahnya.
+- **Laporan yang ditandai AI dan belum diperiksa staf tidak dihitung di statistik**, sampai diverifikasi moderator atau mulai diperbaiki petugas (`awaitsReview` di `lib/domain/staff.ts`).
+- **Skema**: tabel `users`, `sessions`, `user_scopes`, `auth_tokens`, dan `audit_log`, kolom `reports.claimed_by_user_id`, `fix_confirmations.reviewed_by` dan `reviewed_at`, serta constraint CHECK untuk `reports.hidden_reason` (migrasi `0003_staff_auth`).
+- **Log audit ditulis di transaksi yang sama dengan perubahannya** dan menyimpan IP staf. Akun staf dinonaktifkan, tidak dihapus.
+- **`db:reset` mempertahankan akun staf**, beserta sesi dan wilayahnya. Log audit ikut dikosongkan bersama laporan.
+- **2FA untuk admin belum dibuat.**
 
 ### Catatan untuk Fase 2 (upload foto)
 

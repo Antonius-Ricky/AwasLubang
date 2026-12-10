@@ -1,10 +1,11 @@
 import { and, asc, between, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import type { DamageType, Report, ReportFilters, ReportList } from "@/lib/types";
+import type { DamageType, Report, ReportFilters, ReportList, ReportStatus } from "@/lib/types";
 import { REQUIRED_CONFIRMATIONS, resolveRepairStatus } from "@/lib/domain/repairStatus";
 import { nearbyOpenReports, queryReportList } from "@/lib/domain/reportQuery";
-import { getDb } from "./db/client";
+import { getDb, type Executor } from "./db/client";
 import { toDomainConfirmations } from "./db/mappers";
 import { fixConfirmations, regions, reports, upvotes, type FixConfirmationRow, type ReportRow } from "./db/schema";
+import { notFound } from "./http";
 import { photoUrl } from "./storage";
 
 /**
@@ -133,6 +134,36 @@ export async function listReports(filters: ReportFilters, viewer: string | null)
 export async function getReport(id: string, viewer: string | null): Promise<Report | null> {
   const [report] = await loadReports(eq(reports.id, id), viewer);
   return report ?? null;
+}
+
+/** A visible report as the API returns it, for a staff reply after a change (404 if a moderator hid it meanwhile). */
+export async function reportForStaff(id: string): Promise<Report> {
+  const report = await getReport(id, null);
+  if (!report) throw notFound("Laporan tidak ditemukan.");
+  return report;
+}
+
+/** The visible report row, locked until the transaction ends (staff changes). 404 when unknown or hidden. */
+export async function lockReport(tx: Executor, id: string): Promise<ReportRow> {
+  const [row] = await tx
+    .select()
+    .from(reports)
+    .where(and(eq(reports.id, id), isNull(reports.hiddenAt)))
+    .for("update");
+  if (!row) throw notFound("Laporan tidak ditemukan.");
+  return row;
+}
+
+/** lockReport() plus the report's public status, from the same rule the API uses. */
+export async function lockReportWithStatus(tx: Executor, id: string): Promise<{ row: ReportRow; status: ReportStatus }> {
+  const row = await lockReport(tx, id);
+  const confirmations = await tx.select().from(fixConfirmations).where(eq(fixConfirmations.reportId, id));
+  const { status } = resolveRepairStatus({
+    base_status: row.baseStatus,
+    official_fix_claimed_at: iso(row.officialFixClaimedAt),
+    fix_confirmations: toDomainConfirmations(confirmations),
+  });
+  return { row, status };
 }
 
 /**

@@ -2,6 +2,161 @@
 
 Catatan perkembangan backend untuk sisi frontend dan ML. Entri terbaru ada di atas. Rencana lengkapnya di [`backend-plan.md`](backend-plan.md), cara menjalankan database lokal di [`backend-dev.md`](backend-dev.md).
 
+## Fase 3: login dan dasbor staf (10 Desember 2026)
+
+### Ringkasnya
+
+- Staf sekarang bisa masuk di `/masuk` dan bekerja di `/dasbor`. Ada tiga peran: admin, moderator, dan petugas dinas. Warga tetap tidak perlu login.
+- **Tidak ada email otomatis.** Admin pertama dibuat dengan `npm run staff:create-admin`. Setelah itu admin mengundang staf dari dasbor, lalu menyalin link undangan dan mengirimkannya sendiri. Link reset password juga dibuat admin dengan cara yang sama.
+- Moderator (dan admin) memakai antrean review: memverifikasi atau menyembunyikan laporan, serta menerima atau menolak konfirmasi perbaikan yang perlu ditinjau.
+- Petugas dinas melihat laporan di wilayah tugasnya, menandai "Dalam Perbaikan", dan mengklaim selesai. Klaim tampil sebagai "Klaim Diperbaiki" dan baru menjadi "Diperbaiki" setelah 2 warga mengonfirmasi, sesuai aturan yang sudah ada. Tombol klaim juga muncul di halaman laporan, hanya untuk petugas yang wilayahnya mencakup laporan itu.
+- Admin mengelola akun staf dan membaca log audit. Semua tindakan staf tercatat di sana.
+- **Laporan yang ditandai AI dan belum diperiksa staf tidak lagi dihitung di statistik daerah**, di mode database maupun mock.
+- **Mode default tetap mock.** Di mode mock, `/masuk` menampilkan "Login staf belum aktif di sini", dan `/dasbor` dialihkan ke `/masuk`.
+
+### Mencoba di lokal
+
+1. Jalankan `npm run db:migrate` untuk membuat tabel staf (migrasi `0003_staff_auth`).
+2. Di `.env.local`, isi `NEXT_PUBLIC_USE_MOCK=false`, lalu jalankan ulang `npm run dev`.
+3. Buat undangan admin pertama: `npm run staff:create-admin -- --email admin@contoh.test`. Script mencetak link yang berlaku 72 jam.
+4. Buka link itu, lalu isi nama dan password. Akun langsung aktif dan masuk ke `/dasbor`.
+5. Undang moderator atau petugas dari tab Staf. Satu browser hanya memegang satu sesi, jadi untuk mencoba peran lain sekaligus, buka link undangannya di jendela Incognito atau browser lain.
+
+Langkah lengkapnya ada di [`backend-dev.md`](backend-dev.md).
+
+### Halaman baru
+
+| Path | Isi |
+|---|---|
+| `/masuk` | Login staf. Kalau sudah login, langsung ke `/dasbor` |
+| `/masuk/undangan#t=…` | Membuat akun dari link undangan |
+| `/masuk/reset#t=…` | Membuat password baru dari link reset |
+| `/dasbor` | Tab sesuai peran: Antrean review (admin, moderator), Wilayah saya (petugas), Staf dan Log audit (admin), Akun (semua) |
+
+Rahasia link ditaruh setelah `#t=`. Bagian itu tidak ikut terkirim saat halaman dibuka, jadi tidak tercatat di log server dan tidak bocor lewat header `Referer`. Semua halaman staf memakai `noindex`.
+
+### Endpoint baru
+
+| Method | Path | Akses | Fungsi di `lib/api` |
+|---|---|---|---|
+| POST | `/api/auth/login` | publik | `login` (`auth.ts`) |
+| POST | `/api/auth/logout` | staf | `logout` |
+| GET | `/api/auth/me` | staf | `getMe` |
+| POST | `/api/auth/invite` | pemegang link | `getInviteInfo` |
+| POST | `/api/auth/accept-invite` | pemegang link | `acceptInvite` |
+| POST | `/api/auth/reset-password` | pemegang link | `resetPassword` |
+| POST | `/api/auth/password` | staf | `changePassword` |
+| GET, POST | `/api/admin/invites` | admin | `listInvites`, `createInvite` (`admin.ts`) |
+| DELETE | `/api/admin/invites/:id` | admin | `revokeInvite` |
+| GET | `/api/admin/users` | admin | `listStaff` |
+| PATCH | `/api/admin/users/:id` | admin | `updateStaff` |
+| POST | `/api/admin/users/:id/reset-link` | admin | `createResetLink` |
+| GET | `/api/admin/audit-log?before=` | admin | `getAuditLog` |
+| GET | `/api/staff/review-queue` | admin, moderator | `getReviewQueue` (`staff.ts`) |
+| POST | `/api/staff/reports/:id/verify` | admin, moderator | `verifyReport` |
+| POST | `/api/staff/reports/:id/hide` | admin, moderator | `hideReport` |
+| POST | `/api/staff/fix-confirmations/:id/accept` | admin, moderator | `acceptFixConfirmation` |
+| POST | `/api/staff/fix-confirmations/:id/reject` | admin, moderator | `rejectFixConfirmation` |
+| GET | `/api/staff/reports` | petugas | `getMyReports` |
+| POST | `/api/staff/reports/:id/start-repair` | petugas | `startRepair` |
+| POST | `/api/staff/reports/:id/claim-fix` | petugas | `claimRepair` |
+
+Body request berupa JSON. Error baru memakai bentuk `{ code, message }` yang sama:
+
+- `401 unauthenticated`: belum login atau sesi sudah berakhir. Di `/dasbor`, UI langsung mengarahkan ke `/masuk`.
+- `401 invalid_credentials`: email atau password salah. Pesannya sama untuk email yang tidak terdaftar.
+- `403 forbidden` (peran tidak berwenang), `403 out_of_scope` (laporan di luar wilayah petugas), dan `403 cross_site` (request tulis dari situs lain).
+- `400 invalid_link`: link undangan atau reset salah, sudah dipakai, sudah kedaluwarsa, atau dibatalkan.
+- `400 weak_password`, `400 wrong_password` (password saat ini salah), `400 scope_required` (petugas tanpa wilayah tugas), dan `400 invalid_input`.
+- `409 email_taken`, `409 own_account` (admin mengubah peran atau status akunnya sendiri), `409 inactive` (link reset untuk akun nonaktif), `409 invalid_status` (misalnya mengklaim laporan yang sudah diklaim), `409 already_verified`, dan `409 already_reviewed`.
+- `429 rate_limited`: terlalu banyak login gagal.
+- Di mode mock, fungsi staf di `lib/api` langsung gagal dengan `staff_unavailable` tanpa memanggil server.
+
+### Keamanan
+
+- **Password** di-hash dengan argon2id dari modul `crypto` bawaan Node. Fitur ini butuh Node 24.7 atau lebih baru, jadi `package.json` sekarang mengunci `"engines": { "node": "24.x" }`. Password minimal 10 karakter, password umum ditolak, dan tidak boleh sama dengan email atau nama.
+- **Sesi** memakai token acak 32 byte di cookie `al_session` (`HttpOnly`, `SameSite=Lax`, dan `Secure` di HTTPS). Database hanya menyimpan SHA-256-nya. Sesi berakhir setelah 7 hari tidak dipakai, paling lama 30 hari. Semua sesi akun dihapus saat password diganti atau di-reset, dan saat akun dinonaktifkan.
+- Cookie kedua, `al_staff=1`, tidak berisi rahasia. Cookie ini hanya memberi tahu UI bahwa browser ini mungkin milik staf, jadi browser warga tidak pernah memanggil `/api/auth/me`.
+- **Batas login**: 5 kali gagal per 15 menit untuk satu email dari satu jaringan, dan 50 kali gagal per 15 menit dari satu jaringan. Yang dihitung hanya kegagalan. Login yang berhasil menghapus hitungan email itu.
+- **CSRF**: asal setiap request tulis staf dicek lewat header `Sec-Fetch-Site` atau `Origin`. Request dari situs lain ditolak.
+- **Link undangan dan reset** hanya bisa dipakai sekali. Link undangan berlaku 72 jam, link reset 24 jam, dan database hanya menyimpan SHA-256-nya. Link baru untuk email yang sama membatalkan link lama.
+- Akun staf dinonaktifkan, tidak pernah dihapus, karena dirujuk log audit. Admin tidak bisa mengubah peran atau menonaktifkan akunnya sendiri, jadi selalu ada admin aktif.
+- IP staf disimpan di tabel sesi dan log audit untuk penyelidikan, tetapi tidak tampil di dasbor. IP warga tetap tidak disimpan.
+
+### Aturan baru
+
+- **Antrean review** berisi laporan yang belum diverifikasi dan tidak disembunyikan, maksimal 200. Yang ditandai AI ada di atas, lalu urut dari yang terlama. Di bawahnya ada konfirmasi perbaikan yang perlu ditinjau (`review_status = pending`).
+- **Statistik**: laporan yang ditandai AI (`needs_human_review`) dan masih "Menunggu Verifikasi" tidak dihitung di statistik daerah. Aturannya `awaitsReview` di `lib/domain/staff.ts`, dipakai oleh `computeStats`. Laporan itu masuk statistik setelah diverifikasi moderator, atau saat petugas mulai memperbaikinya.
+- **Menyembunyikan laporan** butuh alasan dari daftar `HIDE_REASONS`: spam, kasar, bukan kerusakan jalan, ganda, memuat data pribadi, atau lainnya. Catatan boleh ditambahkan untuk log audit. Laporannya tidak dihapus, hanya hilang dari semua endpoint publik (`404` di halaman detail).
+- **Wilayah petugas** adalah pasangan daerah dan jenis jalan (nasional, provinsi, atau kabupaten/kota). Laporan yang jenis jalannya "Tidak tahu" masuk ke semua wilayah di daerahnya, supaya tidak menunggu dinas yang tidak pernah melihatnya.
+- **Hanya petugas yang bisa mengklaim**, admin dan moderator tidak. "Mulai perbaikan" bisa dari status Menunggu Verifikasi atau Terverifikasi. Klaim selesai bisa kapan saja selama laporan belum diklaim dan belum diperbaiki. Laporan yang disengketakan boleh diklaim lagi setelah diperbaiki ulang.
+- **Log audit** ditulis di transaksi yang sama dengan perubahannya, jadi tidak ada perubahan tanpa catatan.
+
+### Hasil pengecekan
+
+- `npm run db:staff-check` (baru) menjalankan 56 pengecekan lewat route handler, persis seperti browser:
+  - admin bergabung lewat undangan, lalu mengundang moderator dan petugas;
+  - penolakan karena peran, wilayah, CSRF, link yang sudah dipakai, akun nonaktif, dan batas login;
+  - antrean review dan aturan statistik;
+  - klaim petugas sampai "Diperbaiki" setelah 2 konfirmasi warga;
+  - meninjau konfirmasi perbaikan dan menyembunyikan laporan;
+  - sesi berakhir saat password diganti;
+  - log audit yang lengkap, dan logout.
+
+  Semua akun, link, laporan uji, entri audit, dan hitungan rate limit dihapus lagi di akhir, juga saat ada pengecekan yang gagal.
+- `npm run db:check` dan `npm run db:write-check` tetap lolos semua.
+- Dicek manual di browser dengan mode database:
+  - admin dibuat dari link `staff:create-admin`, lalu memverifikasi laporan dari antrean;
+  - admin mengundang petugas dan menyalin linknya;
+  - petugas bergabung, menandai "Dalam Perbaikan", lalu mengklaim dari halaman laporan. Hasilnya "Klaim diperbaiki oleh instansi" dengan 0 dari 2 konfirmasi warga;
+  - log audit, logout, login dengan password salah, lalu dengan password yang benar.
+
+  Tidak ada error di log server. Akun uji dan perubahan datanya sudah dihapus dari database lokal.
+- Empat cek wajib lolos: `npx tsc --noEmit`, `npm test` (177 tes, 31 di antaranya baru), `npm run check:boundaries`, dan `CI=1 npm run build`.
+
+### Yang berubah di luar folder backend
+
+- **`components/report/RepairActions.tsx`**: untuk petugas yang sedang login dan wilayahnya mencakup laporan, muncul blok "Petugas dinas · nama" dengan tombol "Klaim selesai diperbaiki". Blok ini hanya dicek kalau cookie `al_staff` ada, jadi warga tidak melihat perubahan dan tidak ada request tambahan. **Perubahan UI ini perlu persetujuan Antonius-Ricky.**
+- Halaman baru di `app/masuk/` dan `app/dasbor/`, dengan komponen di `components/staff/`. Komponennya memakai token warna dan font yang sudah ada, dan boleh dirapikan.
+- `proxy.ts` (nama baru `middleware.ts` di Next 16): `/dasbor` tanpa cookie sesi langsung diarahkan ke `/masuk?next=…`. Pemeriksaan sesi yang sebenarnya tetap di server.
+- `lib/types.ts`: hanya tipe baru (`StaffUser`, `StaffScope`, `StaffInvite`, `ReviewQueue`, `AuditEntry`, dan lain-lain). Field yang sudah ada tidak berubah.
+- `lib/domain/stats.ts`: pengecualian statistik di atas.
+- `lib/domain/enums.ts`: `STAFF_ROLES`, `SCOPE_AUTHORITIES`, dan `HIDE_REASONS`.
+- `lib/labels.ts`: label peran, alasan menyembunyikan, dan tindakan audit.
+- `lib/utils/days.ts`: `formatDateTime` (tanggal dan jam WIB).
+- `lib/api/client.ts`: `jsonInit` dan `staffUnavailable`.
+- `package.json`: `engines` Node 24, serta script `db:staff-check`, `staff:create-admin`, dan `staff:reset-link`.
+
+### Untuk frontend
+
+- **Statistik Kota Bandung berkurang satu laporan, juga di mode mock.** Laporan `demo-baru-dilaporkan` (Jl. Kebon Jati) ditandai AI dan masih menunggu verifikasi, jadi tidak lagi dihitung di statistik daerah. Laporannya tetap tampil di peta dan daftar laporan.
+- Tidak ada halaman "Lupa password". Halaman `/masuk` meminta staf menghubungi admin untuk link reset.
+- Tampilan dasbor bebas diubah. Aturan peran dan wilayah ada di `lib/domain/staff.ts` (`canModerate`, `canClaimFix`, dan lain-lain), dan server memeriksanya lagi.
+
+### Untuk ML (`ml/service`)
+
+Tidak ada perubahan. Konfirmasi perbaikan yang fotonya tidak jelas (`needs_human_review`) sekarang bisa diterima atau ditolak moderator di dasbor.
+
+### Berbeda dari rencana
+
+- **Tanpa email.** Link undangan dan reset disalin admin. Halaman `/masuk/lupa` dan endpoint `forgot-password` tidak dibuat.
+- **Link reset berlaku 24 jam** (rencana: 1 jam), karena admin mengirimkannya sendiri.
+- **Ganti password memakai `POST /api/auth/password`** dengan `{ current_password, new_password }` (rencana: `PATCH` dengan `{ current, next }`).
+- **`POST /api/auth/invite` ditambahkan** supaya halaman undangan bisa menampilkan email dan peran sebelum formulir diisi.
+- **Script admin pertama bernama `npm run staff:create-admin`** (rencana: `npm run create-admin`). Ada juga `npm run staff:reset-link` untuk admin yang lupa password.
+- **2FA untuk admin belum dibuat** (opsional di rencana).
+- **Statistik sudah tidak menghitung laporan yang ditandai AI dan belum diperiksa.** Di Fase 2 laporan itu masih dihitung.
+
+### Perlu diketahui ke depan
+
+- Laporan yang disembunyikan tidak tampil lagi di API, tetapi file fotonya masih bisa dibuka lewat alamat langsung `/api/photos/:name` kalau alamat itu diketahui. Route itu hanya ada saat development (perilaku Fase 2). Penyajian foto di produksi diatur bersama Vercel Blob.
+- Vercel memilih Node 24 dari `engines`. Kalau setting proyek memaksa versi lain, login staf gagal karena `crypto.argon2` tidak tersedia.
+- Link yang dibuat dari dasbor memakai alamat situs yang sedang dibuka. Untuk script yang menunjuk database produksi, tambahkan `--remote --url https://alamat-situs`.
+
+### Berikutnya
+
+Fase 4 (model ML) ada di sisi Antonius-Ricky. Backend sudah memanggil `CLASSIFY_URL` sejak Fase 2. Pekerjaan backend berikutnya adalah Fase 5: cek rute dan pencarian tempat.
+
 ## Fase 2: API tulis (9 Desember 2026)
 
 ### Ringkasnya

@@ -1,11 +1,14 @@
 import type { NationalStats, Report, ReportSummary, RegionStats, TrendPoint } from "@/lib/types";
 import { DAY_MS, daysBetween, daysSince } from "@/lib/utils/days";
 import { countsAsOpen } from "./repairStatus";
+import { awaitsReview } from "./staff";
 
 /**
  * Aggregations shared by region pages, leaderboard and national counters.
  * Only citizen-confirmed repairs ("repaired") count as repaired; claimed and
- * disputed reports count as open.
+ * disputed reports count as open. Reports the classifier flagged that no staff
+ * member has looked at yet (awaitsReview in staff.ts) are left out until a
+ * moderator verifies them.
  */
 
 export const summarize = (r: Report): ReportSummary => ({
@@ -32,7 +35,8 @@ function repairedBy(reports: Report[], at: number): number {
   return reports.filter((r) => r.status === "repaired" && r.fixed_at && Date.parse(r.fixed_at) <= at).length;
 }
 
-export function computeStats(regionId: string, reports: Report[], now = Date.now()): RegionStats {
+export function computeStats(regionId: string, all: Report[], now = Date.now()): RegionStats {
+  const reports = all.filter((r) => !awaitsReview(r));
   const open = reports.filter((r) => countsAsOpen(r.status));
   const openDays = open.map((r) => daysSince(r.reported_at, now));
   const collective = openDays.reduce((s, d) => s + d, 0);

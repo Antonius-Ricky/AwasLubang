@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HttpError, networkHash, requireDevice, respond, viewerHash } from "./http";
+import { clientIp, HttpError, networkHash, requireDevice, respond, viewerHash, WithCookies } from "./http";
 
 const body = async (res: Response) => ({ status: res.status, json: await res.json(), cache: res.headers.get("cache-control") });
 
@@ -89,5 +89,22 @@ describe("requireDevice and networkHash", () => {
     expect(networkHash(request({ "X-Forwarded-For": "203.0.113.8" }))).not.toBe(first);
     // A device id that happens to equal an address must not share its counter.
     expect(networkHash(request({}))).not.toBe(first);
+  });
+});
+
+describe("WithCookies and clientIp", () => {
+  it("sets every cookie of a WithCookies result next to the JSON body", async () => {
+    const res = await respond(async () => new WithCookies({ ok: true }, ["a=1; Path=/; HttpOnly", "b=2; Path=/"]));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(res.headers.getSetCookie()).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/"]);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("reads the sender's address like networkHash does", () => {
+    const request = (headers: Record<string, string>) => new Request("http://localhost/", { headers });
+    expect(clientIp(request({ "X-Forwarded-For": "203.0.113.7, 10.0.0.1" }))).toBe("203.0.113.7");
+    expect(clientIp(request({ "X-Real-IP": "198.51.100.2" }))).toBe("198.51.100.2");
+    expect(clientIp(request({}))).toBeNull();
   });
 });
