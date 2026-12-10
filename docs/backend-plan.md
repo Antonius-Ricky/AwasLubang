@@ -285,7 +285,23 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 - **`/regions/lookup` memakai `ST_Covers`**, karena `ST_Contains` tidak mendukung tipe `geography`. Selama batas wilayah belum diimpor, server memakai pusat terdekat, kecuali saat `VERCEL_ENV=production`. Di produksi, titik di luar batas wilayah dijawab `404 outside_coverage`.
 - **Response API tidak di-cache** (`Cache-Control: no-store`), karena laporan berisi field per perangkat. Cache bisa ditambah nanti untuk endpoint yang tidak bergantung pada perangkat.
 
+### Perubahan dari Fase 2 (API tulis)
+
+- **Foto diproses di server sebelum dianalisis atau disimpan** (`lib/server/photos.ts`). Jenis file dibaca dari isinya (JPEG, PNG, WebP), lalu foto didekode dan disimpan ulang sebagai JPEG maksimal 1600 px. Proses ini membuang EXIF (posisi GPS dan info HP) dan memutar foto sesuai orientasinya. Batas upload 4 MB, di bawah batas body Vercel 4,5 MB.
+- **HEIC ditolak dengan pesan yang jelas** (`415 heic_not_supported`), berisi cara mengirim JPG. HEIC yang bisa dibaca browser sudah dikompres jadi JPEG sebelum dikirim.
+- **Foto disimpan di disk lokal saat development** (`PHOTO_DIR`, default `.data/photos`) dan disajikan oleh `/api/photos/:name`. Nama filenya acak, jadi foto hanya bisa ditemukan lewat laporannya. Di Vercel, foto belum bisa disimpan (`503 storage_unavailable`). Vercel Blob dipasang bersama persiapan produksi.
+- **Produksi menolak semua foto warga** (`503 photos_disabled`), termasuk di `/api/classify`, sampai blur wajah dan plat nomor siap.
+- **Klasifikasi di server** (`lib/server/classify.ts`). `CLASSIFY_URL` menunjuk ke service ML, dan `CLASSIFY_KEY` dikirim sebagai header `X-Classify-Key`. Tanpa `CLASSIFY_URL`, development memakai classifier mock, sedangkan produksi menolak (`503 classifier_unavailable`). Laporan dan konfirmasi selalu dianalisis ulang saat dikirim, dan hasil dari browser tidak ikut dikirim.
+- **Rate limit disimpan di tabel `rate_limits`** dengan jendela tetap per jam. Hitungannya per hash perangkat dan per hash IP (HMAC dengan `DEVICE_SALT`), jadi IP tidak tersimpan. Angkanya ada di `RATE_LIMITS` (`lib/server/rateLimit.ts`). Jendela yang lebih tua dari sehari dihapus sambil jalan. IP dibaca dari `x-forwarded-for`, yang di Vercel diisi oleh platform.
+- **Endpoint tulis wajib membawa `X-Device-Id`** (`400 device_required`).
+- **Aturan bersama di `lib/domain`**: `newReport.ts` (jenis, keparahan, bahaya, dan nilai default laporan baru) dan `fixConfirmation.ts` (urutan pengecekan, penilaian foto, dan pesan). Mock dan server memakai fungsi yang sama.
+- **Aman dari dua request bersamaan.** Toggle dukungan mengunci baris laporan. Konfirmasi kedua dari perangkat yang sama ditolak constraint UNIQUE, dijawab `already_confirmed`, dan fotonya dihapus.
+- **`POST /reports` dari luar wilayah dijawab `422 outside_coverage`** (bukan 404 seperti `/regions/lookup`), dan hanya terjadi di produksi.
+- **Berbeda dari bagian 5 dan 6.** Server tidak menolak laporan duplikat, karena UI sudah menampilkan laporan terdekat sebelum kirim. Laporan dengan `needs_human_review` masih dihitung di statistik sampai antrean moderator ada di Fase 3.
+
 ### Catatan untuk Fase 2 (upload foto)
+
+Diputuskan di Fase 2: batas upload di server 4 MB dengan pesan yang jelas, dan HEIC ditolak dengan pesan, belum dikonversi (lihat "Perubahan dari Fase 2" di atas). Catatan aslinya:
 
 - **HEIC (foto iPhone).** UI menerima HEIC, tetapi `sharp` versi bawaan npm umumnya tidak bisa membacanya karena codec HEVC tidak ikut dipaketkan. Server harus mengenali HEIC dari isi file (magic bytes), lalu mengonversinya ke JPEG (misalnya dengan decoder WASM) atau menolaknya dengan pesan yang jelas. Yang tidak boleh: gagal tanpa pesan, atau menyimpan file yang tidak bisa diproses.
 - **Batas body 4,5 MB di Vercel** (bawaan Vercel Functions), sedangkan batas foto di UI 10 MB (`MAX_PHOTO_BYTES`). Browser biasanya sudah mengompres foto ke JPEG maksimal 1600 px sebelum diunggah (`lib/utils/image.ts`), jadi hasilnya jauh di bawah 4,5 MB. Yang bisa lolos tanpa kompresi adalah HEIC yang tidak bisa didekode browser desktop. Ada dua pilihan:

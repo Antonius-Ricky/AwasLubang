@@ -1,5 +1,5 @@
 import type { ClassificationContext, ClassificationResult, DamageType, Detection } from "@/lib/types";
-import { deriveSeverityAndDanger } from "@/lib/domain/classification";
+import { deriveSeverityAndDanger, NOT_ROAD_MESSAGE } from "@/lib/domain/classification";
 import { hashString, mulberry32, pick } from "./prng";
 
 /**
@@ -9,8 +9,6 @@ import { hashString, mulberry32, pick } from "./prng";
 
 const NOT_ROAD = ["bukan-jalan", "notroad", "selfie", "makanan", "random"];
 const has = (name: string, words: string[]) => words.some((w) => name.includes(w));
-
-export const NOT_ROAD_MESSAGE = "Foto ini tidak terdeteksi sebagai jalan";
 
 /** Human-readable rules for the dev-only panel. */
 export const CLASSIFIER_RULES: Record<ClassificationContext, { keywords: string; result: string }[]> = {

@@ -24,3 +24,6 @@ export const DEFAULT_MIN_REPORTS = 5;
 
 /** Largest photo accepted (before client-side compression). */
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/** Longest report description. components/lapor/DetailsStep.tsx caps its textarea at the same length. */
+export const MAX_DESCRIPTION_CHARS = 500;

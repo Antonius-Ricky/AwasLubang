@@ -20,7 +20,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/db/seed.ts",
     "db:reset": "tsx scripts/db/seed.ts --reset",
-    "db:check": "tsx scripts/db/check.ts"
+    "db:check": "tsx scripts/db/check.ts",
+    "db:write-check": "tsx scripts/db/write-check.ts"
   },
   "dependencies": {
     "@turf/turf": "7.4.0",

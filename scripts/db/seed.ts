@@ -18,6 +18,7 @@ import { buildSeed } from "@/lib/mock/seed";
 import { closeDb, getDb } from "@/lib/server/db/client";
 import { fixConfirmations, provinces, regions, reports, upvotes } from "@/lib/server/db/schema";
 import { deviceSalt, hashDeviceId } from "@/lib/server/device";
+import { clearLocalPhotos } from "@/lib/server/storage";
 import { describeDatabaseUrl, isLocalDatabaseUrl, loadLocalEnv, requireDatabaseUrl } from "./env";
 import { buildSeedRows, chunks } from "./seed-data";
 
@@ -33,8 +34,10 @@ async function main(): Promise<void> {
   const db = getDb();
 
   if (reset) {
-    console.log(`Reset ${where}: emptying fix_confirmations, upvotes, reports, regions, provinces...`);
-    await db.execute(sql`TRUNCATE fix_confirmations, upvotes, reports, regions, provinces`);
+    console.log(`Reset ${where}: emptying fix_confirmations, upvotes, reports, regions, provinces, rate_limits...`);
+    await db.execute(sql`TRUNCATE fix_confirmations, upvotes, reports, regions, provinces, rate_limits`);
+    const removed = await clearLocalPhotos();
+    if (removed) console.log(`Removed ${removed} uploaded photo(s) from the local photo folder.`);
   } else {
     const existing = await db.$count(reports);
     if (existing > 0) {

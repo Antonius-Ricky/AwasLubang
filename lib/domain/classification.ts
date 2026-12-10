@@ -18,6 +18,9 @@ import type { DangerLevel, Detection, Severity } from "@/lib/types";
  */
 export const MIN_CONFIDENCE = 0.35;
 
+/** Shown when a photo is rejected as "not a road" and the classifier gave no reason of its own. */
+export const NOT_ROAD_MESSAGE = "Foto ini tidak terdeteksi sebagai jalan";
+
 const area = (d: Detection) => d.bbox[2] * d.bbox[3];
 
 export type DangerModifiers = { causesAccidents?: boolean; isUnlit?: boolean };

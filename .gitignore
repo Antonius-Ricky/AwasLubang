@@ -22,3 +22,6 @@ ml/weights/
 ml/.venv/
 .ipynb_checkpoints/
 __pycache__/
+
+# uploaded photos in development (lib/server/storage.ts, PHOTO_DIR)
+.data/
