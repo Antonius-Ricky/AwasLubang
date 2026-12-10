@@ -69,6 +69,19 @@ describe("buildLeaderboard", () => {
   });
 });
 
+describe("computeStats and the review queue", () => {
+  it("leaves out reports the classifier flagged until staff looked at them", () => {
+    const flagged = (id: string, status: Report["status"]) =>
+      testReport(id, { region_id: "kota-a", status, needs_human_review: true, reported_at: daysAgo(30) });
+    const counted = [...reportsIn("kota-a", 2, 1)];
+    const waiting = [flagged("flag-1", "pending_verification"), flagged("flag-2", "pending_verification")];
+    const looked = [flagged("flag-3", "verified"), flagged("flag-4", "in_repair")];
+    const stats = computeStats("kota-a", [...counted, ...waiting, ...looked], TEST_NOW);
+    expect(stats.total).toBe(counted.length + looked.length);
+    expect(stats.open).toBe(2 + looked.length);
+  });
+});
+
 describe("computeNationalStats", () => {
   it("is the region statistic over every report, with the region of the oldest open report", () => {
     const list = [...reports, testReport("oldest", { region_id: "kota-c", region_name: "Kota C", reported_at: daysAgo(400) })];

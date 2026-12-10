@@ -31,6 +31,19 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return (await res.json()) as T;
 }
 
+/** A request with a JSON body (the staff endpoints). */
+export function jsonInit(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/**
+ * Staff accounts live in the database: in demo mode (NEXT_PUBLIC_USE_MOCK)
+ * there is nobody to log in as, so staff calls fail with this.
+ */
+export function staffUnavailable(): never {
+  throw new ApiError("Login staf hanya tersedia saat situs memakai database.", "staff_unavailable", 501);
+}
+
 /**
  * Artificial latency (300-1200 ms) so loading states are always exercised.
  * Optional failure injection for testing error states:

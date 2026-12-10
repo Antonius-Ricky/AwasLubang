@@ -313,3 +313,75 @@ export type RouteResult = {
   options: RouteOptions;
   alternatives: RouteAlternative[];
 };
+
+/* ------------------------------------------------------------------
+   Staff (agency and moderation staff log in; citizens never do)
+------------------------------------------------------------------- */
+export type StaffRole = "admin" | "moderator" | "petugas";
+
+/** An authority an agency works for ("unknown" is a citizen's answer, not an agency). */
+export type ScopeAuthority = Exclude<RoadAuthority, "unknown">;
+
+/** Where a petugas may act: reports in this region, on roads of this authority. */
+export type StaffScope = { region_id: string; road_authority: ScopeAuthority };
+
+export type StaffUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: StaffRole;
+  /** Work area of a petugas; empty for the other roles. */
+  scopes: StaffScope[];
+  is_active: boolean;
+  created_at: string;
+  last_login_at?: string;
+};
+
+/** A pending invitation. The link itself is only shown once, when it is created. */
+export type StaffInvite = {
+  id: string;
+  email: string;
+  role: StaffRole;
+  scopes: StaffScope[];
+  created_at: string;
+  expires_at: string;
+  /** Name of the admin who sent it. */
+  invited_by?: string;
+};
+
+/** A one-time link the admin copies and sends (invitation or password reset). */
+export type StaffLink = { url: string; expires_at: string };
+
+export type CreatedInvite = { invite: StaffInvite; link: StaffLink };
+
+/** What an invitation link says before it is accepted. */
+export type StaffInviteInfo = { email: string; role: StaffRole; expires_at: string };
+
+export type InvitePayload = { email: string; role: StaffRole; scopes: StaffScope[] };
+
+/** Changes an admin makes to a staff account; omitted fields stay as they are. */
+export type StaffUpdatePayload = { name?: string; role?: StaffRole; scopes?: StaffScope[]; is_active?: boolean };
+
+/** Why a moderator hid a report. */
+export type HideReason = "spam" | "abuse" | "not_road_damage" | "duplicate" | "private_info" | "other";
+
+export type ReviewQueue = {
+  /** Reports no moderator has verified yet, flagged ones first. */
+  reports: Report[];
+  /** Fix confirmations waiting for a moderator, with their report. */
+  fix_confirmations: { report: Report; confirmation: FixConfirmation }[];
+};
+
+export type AuditEntry = {
+  id: string;
+  /** Missing for actions done by a command-line script. */
+  actor?: { id: string; name: string; email: string };
+  action: string;
+  target_type?: string;
+  target_id?: string;
+  data?: Record<string, unknown>;
+  created_at: string;
+};
+
+/** Newest first; pass next_before to get the page after this one. */
+export type AuditPage = { items: AuditEntry[]; next_before?: string };
