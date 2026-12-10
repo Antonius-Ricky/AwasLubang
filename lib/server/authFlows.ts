@@ -6,7 +6,7 @@ import { writeAudit } from "./audit";
 import { getDb } from "./db/client";
 import { authTokens, users, userScopes } from "./db/schema";
 import { clientIp, HttpError, WithCookies } from "./http";
-import { assertLoginAllowed, clearLoginFailures, recordLoginFailure } from "./loginLimit";
+import { clearLoginAttempts, countLoginAttempt } from "./loginLimit";
 import { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from "./passwords";
 import { clearedSessionCookies, createSession, endSession, endSessions, readCookie, type StaffSession } from "./sessions";
 import { findLink, invalidLink, invitedScopes, nameField, revokeOpenLinks } from "./staffAccounts";
@@ -37,19 +37,17 @@ const weak = (problem: string) => new HttpError(400, "weak_password", problem);
 /**
  * Same answer for an unknown email, a wrong password and a deactivated account,
  * after the same amount of work, so the form tells nobody which emails have an
- * account. Failures are limited per email and network (loginLimit.ts).
+ * account. Attempts are limited per email and network, and counted before the
+ * password is checked (loginLimit.ts); a failure keeps its count.
  */
 export async function login(request: Request, input: z.output<typeof loginBody>): Promise<WithCookies> {
   const email = normalizeEmail(input.email);
-  await assertLoginAllowed(email, request);
+  const attempt = await countLoginAttempt(email, request);
   const db = getDb();
   const [user] = email ? await db.select().from(users).where(eq(users.email, email)).limit(1) : [];
   const matches = user ? await verifyPassword(input.password, user.passwordHash) : (await burnPasswordCheck(input.password), false);
-  if (!user || !matches || !user.isActive) {
-    await recordLoginFailure(email, request);
-    throw new HttpError(401, "invalid_credentials", "Email atau password salah.");
-  }
-  await clearLoginFailures(email, request);
+  if (!user || !matches || !user.isActive) throw new HttpError(401, "invalid_credentials", "Email atau password salah.");
+  await clearLoginAttempts(attempt);
 
   const now = new Date();
   const rehashed = needsRehash(user.passwordHash) ? await hashPassword(input.password) : null;
@@ -132,16 +130,17 @@ export async function resetPassword(request: Request, input: z.output<typeof res
   return new WithCookies(await loadStaffUser(db, { ...user, passwordHash, lastLoginAt: now }), cookies);
 }
 
-/** Changes the logged-in account's password. Wrong current passwords count as failed logins. */
+/**
+ * Changes the logged-in account's password. The current password is checked
+ * like a login: counted first, and a wrong one counts as a failed login.
+ */
 export async function changePassword(request: Request, session: StaffSession, input: z.output<typeof changePasswordBody>): Promise<WithCookies> {
   const db = getDb();
   const [user] = await db.select().from(users).where(eq(users.id, session.user.id)).limit(1);
   if (!user) throw new HttpError(401, "unauthenticated", "Sesi Anda sudah berakhir. Silakan masuk lagi.");
-  await assertLoginAllowed(user.email, request);
-  if (!(await verifyPassword(input.current_password, user.passwordHash))) {
-    await recordLoginFailure(user.email, request);
-    throw new HttpError(400, "wrong_password", "Password saat ini salah.");
-  }
+  const attempt = await countLoginAttempt(user.email, request);
+  if (!(await verifyPassword(input.current_password, user.passwordHash))) throw new HttpError(400, "wrong_password", "Password saat ini salah.");
+  await clearLoginAttempts(attempt);
   const problem = passwordProblem(input.new_password, { email: user.email, name: user.name });
   if (problem) throw weak(problem);
   const passwordHash = await hashPassword(input.new_password);

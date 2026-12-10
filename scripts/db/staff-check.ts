@@ -6,7 +6,8 @@
  * The moderator verifies a flagged report and reviews fix confirmations. The
  * petugas starts and claims a repair in their scope, and two citizen
  * confirmations make it "Diperbaiki". Also checked: refusals (roles, scopes,
- * CSRF, used links, deactivated accounts, the login limit), sessions ending
+ * CSRF, used links, deactivated accounts, the login limit, also for attempts
+ * sent at the same moment), sessions ending
  * when a password changes, the statistics rule for flagged reports, hiding a
  * report, and the audit log.
  *
@@ -60,8 +61,8 @@ const SITE = "http://localhost";
 const email = (who: string) => `sc-${RUN}-${who}@awaslubang.test`;
 const citizen = (n: number) => `sc-${RUN}-citizen-${n}`;
 /** Documentation addresses (RFC 3849), new each run, so the counters are this run's own. */
-const NETWORK = `2001:db8:${RUN.slice(0, 4)}::${RUN.slice(4)}`;
-const NETWORK_2 = `2001:db8:${RUN.slice(0, 4)}::1:${RUN.slice(4)}`;
+const NETWORKS = Array.from({ length: 5 }, (_, n) => `2001:db8:${RUN.slice(0, 4)}::${n}:${RUN.slice(4)}`);
+const [NETWORK, NETWORK_2, BURST_NETWORK, CLEAR_NETWORK, PASSWORD_NETWORK] = NETWORKS as [string, string, string, string, string];
 const PASSWORD = "jalan berlubang di tikungan";
 
 const createdReports = new Set<string>();
@@ -347,6 +348,29 @@ async function run(): Promise<void> {
     `${brief(limited)} / other network ${otherNetwork.status}`,
   );
 
+  // Sent at the same moment, as a script would: each attempt has to be counted
+  // before its password is checked, or they all pass the limit together.
+  const wrongLogin = { email: email("admin"), password: "salah salah salah" };
+  const burst = await Promise.all(Array.from({ length: limit * 3 }, () => call(postLogin, { path: "/auth/login", network: BURST_NETWORK, json: wrongLogin })));
+  const burstChecked = burst.filter((a) => refused(a, 401, "invalid_credentials")).length;
+  const burstRefused = burst.filter((a) => refused(a, 429, "rate_limited")).length;
+  check(
+    `${burst.length} wrong passwords sent at the same moment: only ${limit} are checked`,
+    burstChecked === limit && burstRefused === burst.length - limit,
+    `checked ${burstChecked}, refused ${burstRefused}`,
+  );
+
+  const wrongModerator = { email: email("moderator"), password: "salah salah salah" };
+  for (let i = 0; i < limit - 1; i++) await call(postLogin, { path: "/auth/login", network: CLEAR_NETWORK, json: wrongModerator });
+  const rightOne = await call(postLogin, { path: "/auth/login", network: CLEAR_NETWORK, json: { email: email("moderator"), password: PASSWORD } });
+  const afterRight: Answer[] = [];
+  for (let i = 0; i < limit; i++) afterRight.push(await call(postLogin, { path: "/auth/login", network: CLEAR_NETWORK, json: wrongModerator }));
+  check(
+    `A right password clears the count: ${limit} more tries after it`,
+    rightOne.status === 200 && afterRight.every((a) => refused(a, 401, "invalid_credentials")),
+    `${brief(rightOne)} / then ${afterRight.map((a) => a.status).join(", ")}`,
+  );
+
   const secondBrowser: Jar = {};
   await call(postLogin, { path: "/auth/login", jar: secondBrowser, json: { email: email("moderator"), password: PASSWORD } });
   const wrongCurrent = await call(postPassword, { path: "/auth/password", jar: moderator, json: { current_password: "bukan ini", new_password: NEW_PASSWORD } });
@@ -355,6 +379,18 @@ async function run(): Promise<void> {
   const here = await call(getMe, { path: "/auth/me", jar: moderator });
   const there = await call(getMe, { path: "/auth/me", jar: secondBrowser });
   check("A changed password ends the sessions elsewhere, not here", changed.status === 200 && here.status === 200 && there.status === 401, `here ${here.status}, elsewhere ${there.status}`);
+  const wrongCurrents = await Promise.all(
+    Array.from({ length: limit * 3 }, () =>
+      call(postPassword, { path: "/auth/password", jar: moderator, network: PASSWORD_NETWORK, json: { current_password: "bukan ini", new_password: PASSWORD } }),
+    ),
+  );
+  const currentChecked = wrongCurrents.filter((a) => refused(a, 400, "wrong_password")).length;
+  const currentRefused = wrongCurrents.filter((a) => refused(a, 429, "rate_limited")).length;
+  check(
+    `${wrongCurrents.length} wrong current passwords sent at the same moment: only ${limit} are checked`,
+    currentChecked === limit && currentRefused === wrongCurrents.length - limit,
+    `checked ${currentChecked}, refused ${currentRefused}`,
+  );
 
   section("Deactivation");
   const adminId = joined.body.id as string;
@@ -434,7 +470,7 @@ async function cleanup(): Promise<void> {
   if (testUsers.length) await db.delete(users).where(inArray(users.id, testUsers));
 
   const networkHashOf = (network: string) => networkHash(new Request(`${SITE}/`, { headers: { "X-Forwarded-For": network } }));
-  const networks = [NETWORK, NETWORK_2].map(networkHashOf);
+  const networks = NETWORKS.map(networkHashOf);
   const emails = ["admin", "moderator", "petugas", "nobody", "extra", "x"].map((w) => normalizeEmail(email(w)));
   const keys = [
     ...networks,

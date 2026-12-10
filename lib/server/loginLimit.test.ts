@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { LOGIN_LIMITS, LOGIN_WINDOW_MS, loginLimited, loginWindowStart } from "./loginLimit";
+import { LOGIN_LIMITS, LOGIN_WINDOW_MS, loginLimited, loginWindowStart, overLoginLimit } from "./loginLimit";
 
 describe("login limit", () => {
   it("allows 5 failures per email and network, and 50 per network, in 15-minute windows", () => {
     expect(LOGIN_LIMITS).toEqual({ "login:account": 5, "login:network": 50 });
     expect(LOGIN_WINDOW_MS).toBe(15 * 60 * 1000);
+  });
+
+  it("counts the attempt being made: the 5th for an email and the 50th for a network still pass", () => {
+    expect(overLoginLimit([{ bucket: "login:account", hits: 5 }, { bucket: "login:network", hits: 50 }])).toBe(false);
+    expect(overLoginLimit([{ bucket: "login:account", hits: 6 }, { bucket: "login:network", hits: 6 }])).toBe(true);
+    expect(overLoginLimit([{ bucket: "login:account", hits: 1 }, { bucket: "login:network", hits: 51 }])).toBe(true);
   });
 
   it("starts windows on the quarter hour", () => {

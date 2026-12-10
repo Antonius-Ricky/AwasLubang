@@ -77,7 +77,11 @@ Body request berupa JSON. Error baru memakai bentuk `{ code, message }` yang sam
 - **Password** di-hash dengan argon2id dari modul `crypto` bawaan Node. Fitur ini butuh Node 24.7 atau lebih baru, jadi `package.json` sekarang mengunci `"engines": { "node": "24.x" }`. Password minimal 10 karakter, password umum ditolak, dan tidak boleh sama dengan email atau nama.
 - **Sesi** memakai token acak 32 byte di cookie `al_session` (`HttpOnly`, `SameSite=Lax`, dan `Secure` di HTTPS). Database hanya menyimpan SHA-256-nya. Sesi berakhir setelah 7 hari tidak dipakai, paling lama 30 hari. Semua sesi akun dihapus saat password diganti atau di-reset, dan saat akun dinonaktifkan.
 - Cookie kedua, `al_staff=1`, tidak berisi rahasia. Cookie ini hanya memberi tahu UI bahwa browser ini mungkin milik staf, jadi browser warga tidak pernah memanggil `/api/auth/me`.
-- **Batas login**: 5 kali gagal per 15 menit untuk satu email dari satu jaringan, dan 50 kali gagal per 15 menit dari satu jaringan. Yang dihitung hanya kegagalan. Login yang berhasil menghapus hitungan email itu.
+- **Batas login**: 5 kali gagal per 15 menit untuk satu email dari satu jaringan, dan 50 kali gagal per 15 menit dari satu jaringan.
+  - Setiap percobaan dihitung lebih dulu dengan satu query atomik, baru password diperiksa. Jadi percobaan yang dikirim bersamaan tidak bisa lolos semuanya.
+  - Percobaan yang ditolak karena batas tidak ikut dihitung.
+  - Login yang berhasil menghapus hitungan email itu dan mengembalikan satu hitungan ke jaringannya. Jadi yang tetap terhitung hanya kegagalan.
+  - Password lama di form ganti password dihitung dengan cara yang sama.
 - **CSRF**: asal setiap request tulis staf dicek lewat header `Sec-Fetch-Site` atau `Origin`. Request dari situs lain ditolak.
 - **Link undangan dan reset** hanya bisa dipakai sekali. Link undangan berlaku 72 jam, link reset 24 jam, dan database hanya menyimpan SHA-256-nya. Link baru untuk email yang sama membatalkan link lama.
 - Akun staf dinonaktifkan, tidak pernah dihapus, karena dirujuk log audit. Admin tidak bisa mengubah peran atau menonaktifkan akunnya sendiri, jadi selalu ada admin aktif.
@@ -94,9 +98,10 @@ Body request berupa JSON. Error baru memakai bentuk `{ code, message }` yang sam
 
 ### Hasil pengecekan
 
-- `npm run db:staff-check` (baru) menjalankan 56 pengecekan lewat route handler, persis seperti browser:
+- `npm run db:staff-check` (baru) menjalankan 59 pengecekan lewat route handler, persis seperti browser:
   - admin bergabung lewat undangan, lalu mengundang moderator dan petugas;
   - penolakan karena peran, wilayah, CSRF, link yang sudah dipakai, akun nonaktif, dan batas login;
+  - 15 password salah yang dikirim bersamaan, di login dan di ganti password: hanya 5 yang diperiksa;
   - antrean review dan aturan statistik;
   - klaim petugas sampai "Diperbaiki" setelah 2 konfirmasi warga;
   - meninjau konfirmasi perbaikan dan menyembunyikan laporan;
@@ -112,7 +117,7 @@ Body request berupa JSON. Error baru memakai bentuk `{ code, message }` yang sam
   - log audit, logout, login dengan password salah, lalu dengan password yang benar.
 
   Tidak ada error di log server. Akun uji dan perubahan datanya sudah dihapus dari database lokal.
-- Empat cek wajib lolos: `npx tsc --noEmit`, `npm test` (177 tes, 31 di antaranya baru), `npm run check:boundaries`, dan `CI=1 npm run build`.
+- Empat cek wajib lolos: `npx tsc --noEmit`, `npm test` (178 tes, 32 di antaranya baru), `npm run check:boundaries`, dan `CI=1 npm run build`.
 
 ### Yang berubah di luar folder backend
 
