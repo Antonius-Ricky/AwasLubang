@@ -77,6 +77,10 @@ export default function MetodologiPage() {
               manual. Deteksi dengan keyakinan di bawah <Num>{Math.round(MIN_CONFIDENCE * 100)}%</Num> diabaikan saat menilai keparahan.
             </p>
             <p>
+              Laporan yang hasil analisis fotonya masih ragu, misalnya karena kerusakan tidak terdeteksi dengan jelas, tetap tampil
+              di peta. Laporan ini baru dihitung dalam statistik daerah setelah diperiksa moderator atau ditangani petugas.
+            </p>
+            <p>
               Laporan dengan jenis kerusakan yang sama dalam radius <Num>{DUPLICATE_RADIUS_M} m</Num> dianggap kemungkinan duplikat. Pelapor
               diarahkan untuk menambah dukungan ke laporan yang sudah ada, tapi tetap boleh membuat laporan baru.
             </p>
