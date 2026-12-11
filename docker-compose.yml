@@ -1,6 +1,10 @@
 # Local development database: PostgreSQL 17 + PostGIS 3.5.
 #   npm run db:up     start it and wait until it is healthy
 #   npm run db:down   stop it (data stays in the volume)
+# Routing engine for /cek-rute, real roads of DKI Jakarta only (docs/backend-dev.md):
+#   npm run osrm:prepare   download the extract and build the graphs in .data/osrm
+#   npm run osrm:up        start both servers (profile "routing"; db:up leaves them off)
+#   npm run osrm:down      stop them
 # Production does not use this file (Vercel + a hosted Postgres with PostGIS).
 services:
   db:
@@ -20,6 +24,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+
+  # Car profile: mobil, and motor with exclude=toll. Built by npm run osrm:prepare.
+  osrm-car:
+    # Keep the image in step with scripts/osrm/prepare.ts.
+    image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian
+    container_name: awaslubang-osrm-car
+    profiles: ["routing"]
+    command: osrm-routed --algorithm mld --max-alternatives 3 /data/car/jakarta.osrm
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./.data/osrm:/data:ro
+
+  # Bicycle profile: sepeda.
+  osrm-bicycle:
+    image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian
+    container_name: awaslubang-osrm-bicycle
+    profiles: ["routing"]
+    command: osrm-routed --algorithm mld --max-alternatives 3 /data/bicycle/jakarta.osrm
+    ports:
+      - "5001:5000"
+    volumes:
+      - ./.data/osrm:/data:ro
 
 volumes:
   awaslubang-db:

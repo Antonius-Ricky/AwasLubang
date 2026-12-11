@@ -27,16 +27,17 @@ import { dirname, join, normalize, relative, sep } from "node:path";
  * may only shrink: switch a file's mock branch to `await import("@/lib/mock/...")`
  * and remove it here. A listed file that no longer needs the exemption fails too.
  */
-const BASELINE = new Set(["lib/api/classify.ts", "lib/api/regions.ts", "lib/api/reports.ts", "lib/api/route.ts", "lib/api/submit.ts"]);
+const BASELINE = new Set(["lib/api/classify.ts", "lib/api/regions.ts", "lib/api/reports.ts", "lib/api/submit.ts"]);
 
 /**
  * lib/mock modules that lib/server may load, only with `await import(...)` inside a
  * branch that never runs in production. The classify proxy falls back to the mock
- * classifier in local development when no ML service is configured. This script
+ * classifier in local development when no ML service is configured, and the route
+ * check to the mock route lines when no routing engine is configured. This script
  * only checks the import; the guard that keeps the branch out of production lives
  * in the server code itself.
  */
-const SERVER_DEV_MOCKS = new Set(["lib/mock/classifier"]);
+const SERVER_DEV_MOCKS = new Set(["lib/mock/classifier", "lib/mock/routeGeometry"]);
 
 /**
  * lib/api modules that run only on the server and read the database directly

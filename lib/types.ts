@@ -274,6 +274,14 @@ export type LngLat = { lat: number; lng: number };
 
 export type Place = LngLat & { id: string; name: string; city: "Jakarta" | "Bandung" };
 
+/**
+ * A place found by name (GET /places?q=), from the geocoder. Unlike a preset
+ * Place, `city` is any city or regency name ("" when the geocoder gives none).
+ * `detail` says where the place is (street, district, province), to tell
+ * places with the same name apart.
+ */
+export type PlaceSearchResult = LngLat & { id: string; name: string; city: string; detail?: string };
+
 export type RouteEndpoint = LngLat & { label: string };
 
 export type RouteOptions = { vehicle: VehicleMode; night: boolean };

@@ -315,6 +315,15 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 - **`db:reset` mempertahankan akun staf**, beserta sesi dan wilayahnya. Log audit ikut dikosongkan bersama laporan.
 - **2FA untuk admin belum dibuat.**
 
+### Perubahan dari Fase 5 (rute dan tempat)
+
+- **Geocoder: Photon** (`GEOCODER_URL`), dipasang sendiri di VPS yang sama dengan OSRM. Saat development, instance publik komoot boleh dipakai sesekali. Tanpa `GEOCODER_URL`, development mencari di preset tempat dan produksi menolak (`503`).
+- **Pencarian tempat di `GET /places?q=&lat=&lng=`**, dengan fungsi baru `searchPlaces` di `lib/api/route.ts` dan tipe baru `PlaceSearchResult`. `GET /places` tanpa `q` tetap mengembalikan preset untuk `getPlaces`. Kotak tempat di UI belum memakai pencarian; titik bebas dipilih lewat klik peta atau "Lokasi saya".
+- **OSRM dengan dua graf.** Graf mobil dipakai mobil apa adanya dan motor tanpa jalan tol (`exclude=toll`). Graf sepeda opsional (`ROUTING_BICYCLE_URL`); tanpa itu, sepeda memakai graf mobil tanpa tol dengan kecepatan 15 km/jam. Tanpa `ROUTING_URL`, development memakai garis rute tiruan dan produksi menolak (`503`). Karena itu `lib/server` juga boleh memuat `lib/mock/routeGeometry` lewat `await import()`.
+- **Logika buffer dan skor ada di `lib/domain/routeCheck.ts`**, dipakai mock dan server. Bobot dan rumus skornya tetap di `routeScore.ts`.
+- **Data OSM untuk development hanya DKI Jakarta** (`npm run osrm:prepare`), bukan Indonesia atau Jawa, supaya ringan. Cakupan untuk produksi diputuskan bersama ukuran VPS di Fase 6.
+- **Batas per jam**: cek rute 120 per perangkat dan 600 per jaringan, cari tempat 300 dan 1500. Daftar preset tidak dibatasi.
+
 ### Catatan untuk Fase 2 (upload foto)
 
 Diputuskan di Fase 2: batas upload di server 4 MB dengan pesan yang jelas, dan HEIC ditolak dengan pesan, belum dikonversi (lihat "Perubahan dari Fase 2" di atas). Catatan aslinya:
@@ -330,5 +339,6 @@ Diputuskan di Fase 2: batas upload di server 4 MB dengan pesan yang jelas, dan H
 
 - **Blur wajah dan plat nomor** sebelum foto warga disimpan di produksi. Sampai fitur ini ada, produksi tidak boleh menerima foto asli warga. Dikerjakan bersama tim lain; koordinasinya di luar dokumen ini.
 - **Data batas wilayah semua kabupaten/kota** diimpor ke `regions.boundary`, lalu daerah laporan ditentukan dengan batas itu (`ST_Covers`). Penentuan dari pusat terdekat tidak boleh dipakai di produksi.
+- **OSRM dan Photon di VPS**: datanya mencakup seluruh wilayah layanan, dan keduanya hanya bisa dipakai server AwasLubang, karena keduanya tidak punya login (lihat catatan Fase 5 di [`backend-notes.md`](backend-notes.md)).
 
 Setup development: [`backend-dev.md`](backend-dev.md). Catatan perkembangan per fase: [`backend-notes.md`](backend-notes.md).

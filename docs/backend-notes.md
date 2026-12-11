@@ -2,6 +2,141 @@
 
 Catatan perkembangan backend untuk sisi frontend dan ML. Entri terbaru ada di atas. Rencana lengkapnya di [`backend-plan.md`](backend-plan.md), cara menjalankan database lokal di [`backend-dev.md`](backend-dev.md).
 
+## Fase 5: cek rute dan pencarian tempat (11 Desember 2026)
+
+### Ringkasnya
+
+- **`/cek-rute` sekarang jalan di mode database.** Preset tempat dibaca dari `GET /api/places`, dan rute dicek oleh `POST /api/routes/check`. Sebelumnya, di mode database halaman ini hanya menampilkan pesan "belum tersedia".
+- **Garis rute dari OSRM** (data OpenStreetMap). Mobil boleh lewat jalan tol, motor tidak. Sepeda memakai profil sepeda kalau server sepedanya dipasang. Hazard, skor, dan label tiap rute dihitung dengan aturan yang sama dengan mock, yang sekarang ada di `lib/domain/routeCheck.ts`.
+- **Tanpa OSRM**, server development memakai garis rute tiruan yang sama dengan mock, jadi hasilnya sama dengan mode mock. Produksi menolak (`503 routing_unavailable`).
+- **Pencarian tempat dengan Photon** (`GET /api/places?q=`), geocoder untuk data OpenStreetMap. Endpoint ini belum dipakai UI: kotak tempat di `/cek-rute` tetap memfilter preset, dan titik bebas tetap dipilih lewat klik peta atau "Lokasi saya" (lihat "Untuk frontend").
+- **Uji OSRM lokal memakai data DKI Jakarta saja** (sekitar 76 MB), bukan Pulau Jawa (859 MB), supaya ringan. Cakupan data untuk produksi diputuskan di Fase 6, bersama ukuran VPS.
+- **Mode default tetap mock, dan tampilannya tidak berubah.** Hasil cek rute mock sebelum dan sesudah perubahan identik byte demi byte di 1092 pengecekan.
+
+### Mencoba di lokal
+
+1. Pakai mode database seperti biasa (`NEXT_PUBLIC_USE_MOCK=false`). Tanpa langkah lain, `/cek-rute` sudah jalan dengan garis rute tiruan.
+2. Untuk jalan sungguhan, jalankan `npm run osrm:prepare` (unduh dan bangun data Jakarta, cukup sekali) dan `npm run osrm:up`. Lalu isi `ROUTING_URL=http://localhost:5000` dan `ROUTING_BICYCLE_URL=http://localhost:5001` di `.env.local`, dan jalankan ulang `npm run dev`.
+3. Untuk pencarian tempat, isi `GEOCODER_URL=https://photon.komoot.io` di `.env.local`. Itu layanan publik komoot, jadi pakai hanya untuk mencoba sesekali.
+
+Langkah lengkapnya ada di [`backend-dev.md`](backend-dev.md).
+
+### Endpoint baru
+
+| Method | Path | Fungsi di `lib/api` | Catatan |
+|---|---|---|---|
+| GET | `/api/places` | `getPlaces` | 12 preset tempat (`Place[]`). Tanpa `X-Device-Id` dan tanpa batas per jam |
+| GET | `/api/places?q=&lat=&lng=` | `searchPlaces` (baru) | Tempat di Indonesia yang cocok dengan `q`, maksimal 8 (`PlaceSearchResult[]`). `lat` dan `lng` opsional: tempat di dekat titik itu didahulukan. Butuh `X-Device-Id`. `q` kurang dari 2 huruf dijawab daftar kosong; lebih dari 100 huruf dijawab `400 invalid_query` |
+| POST | `/api/routes/check` | `checkRoute` | Body `{ origin, destination, options }` dan response `RouteResult`, seperti di mock. Butuh `X-Device-Id` |
+
+Kode error baru:
+
+| Kode | Status | Kapan |
+|---|---|---|
+| `too_close`, `too_far` | 422 | Jarak garis lurus kurang dari 0,2 km atau lebih dari 40 km (sama dengan mock) |
+| `outside_coverage` | 422 | Titik asal atau tujuan lebih dari 1 km dari jalan yang dikenal OSRM, misalnya di luar data atau di laut |
+| `no_route` | 422 | Tidak ada jalan yang menghubungkan kedua titik |
+| `routing_unavailable`, `geocoder_unavailable` | 503 | Produksi tanpa `ROUTING_URL` atau `GEOCODER_URL` |
+| `routing_unreachable`, `geocoder_unreachable` | 503 | OSRM atau Photon tidak bisa dihubungi |
+| `routing_failed`, `geocoder_failed`, `invalid_response` | 502 | OSRM atau Photon menjawab dengan error atau jawaban yang tidak dikenal |
+| `timeout` | 504 | OSRM lebih dari 10 detik, atau Photon lebih dari 5 detik |
+
+Semua pesannya dalam bahasa Indonesia dan tampil lewat `ApiError` seperti error lain.
+
+### Aturan baru
+
+- **Satu aturan untuk mock dan server.** `lib/domain/routeCheck.ts` berisi pengecekan jarak (`routeDistanceProblem`), pemilihan hazard dalam 20 m dari garis rute, skor, serta penanda "Paling mulus" dan "Tercepat" (`scoreRoutes`). Mock memakainya dengan garis rute tiruan, server dengan garis dari OSRM. Bobot dan rumus skornya tetap dari `routeScore.ts`.
+- **Lebih cepat tanpa mengubah hasil.** Sebelum jarak persisnya dihitung dengan turf, laporan disaring dulu dengan perkiraan jarak datar yang murah (batas 25 m). Hitungan tiga rute mock turun dari sekitar 65 ms ke 9 ms. Tes acak memastikan tidak ada laporan yang terbuang: 2400 titik di sekitar batas 20 m, pada garis dengan segmen sampai 900 m, di seluruh rentang lintang Indonesia.
+- **Kendaraan.** Mobil memakai graf mobil apa adanya, termasuk jalan tol. Motor memakai graf mobil tanpa jalan tol, karena motor dilarang masuk tol. Sepeda memakai graf sepeda (`ROUTING_BICYCLE_URL`). Kalau server sepeda tidak dipasang, sepeda memakai graf mobil tanpa tol, dan waktu tempuhnya dihitung dari kecepatan 15 km/jam.
+- **Nama rute** diambil dari dua jalan utama menurut OSRM, misalnya "Via Jl. Jenderal Sudirman dan Jl. M.H. Thamrin". Kalau OSRM tidak memberi nama jalan, namanya "Rute 2" dan seterusnya. Dua rute dengan nama yang sama diberi nomor, misalnya "(rute 3)". Id rute dari OSRM adalah `r0` sampai `r2` (di mock `v0` sampai `v2`).
+- **Paling banyak 3 rute**: rute terbaik menurut OSRM ditambah alternatifnya. OSRM kadang hanya menemukan satu atau dua.
+- **Waktu tempuh dari OSRM tidak memperhitungkan lalu lintas**, jadi mengandaikan jalan lancar. Di Jakarta, waktu sebenarnya bisa jauh lebih lama.
+- **Laporan di sekitar rute** diambil dari database dalam kotak di sekeliling semua garis rute (dilebarkan sekitar 55 m), lalu aturan bersama yang memutuskan mana yang dihitung. Laporan yang disembunyikan moderator tidak ikut. Laporan yang ditandai AI tetap ikut, sama seperti di peta.
+- **Pencarian tempat** hanya mengembalikan tempat di Indonesia: kotak Indonesia dikirim ke Photon, lalu hasil dengan kode negara lain dibuang. Hasil bernama sama yang berjarak kurang dari 500 m digabung, karena OSM sering memetakan satu tempat dua kali (sebagai titik dan sebagai area). Jawaban disimpan di memori server selama 10 menit. Titik `lat,lng` dibulatkan ke 0,1° (sekitar 11 km), supaya pengguna yang berdekatan memakai simpanan yang sama.
+
+### Batas per jam
+
+| Aksi | Per perangkat | Per jaringan |
+|---|---|---|
+| Cek rute | 120 | 600 |
+| Cari tempat (dengan `q`) | 300 | 1500 |
+
+Daftar preset (`GET /api/places` tanpa `q`) tidak dibatasi.
+
+### Hasil pengecekan
+
+- **Mock tidak berubah.** Semua pasangan dari 12 preset dan dua titik bebas, dengan tiga kendaraan, siang dan malam: 1092 pengecekan, 516 di antaranya menghasilkan rute. Hasil `checkRoute` mock sebelum dan sesudah perubahan identik byte demi byte.
+- **Server sama dengan mock** untuk garis rute yang sama: 792 pengecekan antar preset, 360 dengan rute, 1584 hazard. Hazard, posisinya di sepanjang rute, jaraknya dari garis, bobot, skor, label, jarak, waktu, dan penanda semuanya sama. `npm run db:check` sekarang ikut membandingkan ini di bagian "Read API", yang berlaku di hari seed dibuat.
+- **Lewat HTTP**, di server dev mode database: preset tanpa perangkat; pencarian tanpa perangkat ditolak; `q` satu huruf; `q` terlalu panjang; pencarian ke Photon sungguhan beserta cache-nya; cek rute; `too_far`; `too_close`; body tidak valid; body bukan JSON; cek rute tanpa perangkat; dan `GET` (405). Di browser, `/cek-rute?dari=monas&ke=blok-m` di mode database memuat preset dan menampilkan tiga rute tanpa error.
+- `lib/server/routing.ts` diuji dengan jawaban OSRM tiruan: URL untuk tiap kendaraan, nama rute, batas 3 rute, dan semua jalur error. `lib/server/geocoder.ts` diuji dengan jawaban Photon tiruan, termasuk penggabungan hasil dan cache.
+- Fungsi unduh `osrm:prepare` diuji dengan server HTTP lokal: unduhan baru, melanjutkan unduhan yang terputus, MD5 tidak cocok, file yang sudah lengkap, dan server tanpa dukungan Range. Unduhan juga lanjut sendiri saat koneksi putus, karena unduhan pertama dari download.openstreetmap.fr putus di 15 MB. `scripts/osrm/download.test.ts` menguji bagian ini.
+- Empat cek wajib lolos: `npx tsc --noEmit`, `npm test` (218 tes, 40 di antaranya baru), `npm run check:boundaries`, dan `CI=1 npm run build`.
+- **Dengan OSRM sungguhan** (data DKI Jakarta per 9 Desember 2026), `npm run db:route-check` lolos semua:
+  - tiga pasangan preset Jakarta dengan ketiga kendaraan menghasilkan 2–3 rute bernama jalan, misalnya Monas → Blok M "Via Jl. Mohammad Husni Thamrin dan Jl. Jenderal Sudirman", 10,6 km, 11 menit;
+  - Kota Tua → Cawang: 2 dari 3 rute mobil lewat tol, sedangkan tidak ada rute motor yang lewat tol;
+  - Gedung Sate → ITB (Bandung) dan Monas → Stasiun Citayam (Depok) dijawab `422 outside_coverage`;
+  - satu cek rute (OSRM dan database) rata-rata 15 ms, paling lama 67 ms.
+- **Di browser**, `/cek-rute` di mode database dengan OSRM menampilkan 3 rute untuk Monas → Blok M, 2 rute untuk Bundaran HI → Stasiun Manggarai, dan pesan "di luar wilayah peta rute" untuk rute di Bandung, tanpa error. Pesan itu sebelumnya meminta warga memilih titik yang lebih dekat ke jalan, yang menyesatkan kalau wilayahnya memang belum tercakup data.
+
+### Yang berubah di luar folder backend
+
+- `lib/api/route.ts`: cabang mock memakai `lib/domain/routeCheck.ts`, dan kode mock dimuat lewat `await import()`. Jadi file ini keluar dari daftar pengecualian `check:boundaries`, dan kode mock tidak lagi ikut terbawa ke browser di mode database. Ada fungsi baru `searchPlaces(q, near?)`. `getPlaces` dan `checkRoute` tidak berubah.
+- `lib/types.ts`: hanya tipe baru `PlaceSearchResult`. `Place` tidak berubah (`city` tetap `"Jakarta" | "Bandung"`).
+- `lib/domain/places.ts` (baru): preset tempat, dipindah dari `lib/mock/geo.ts` (yang mengekspornya ulang untuk seed), dan `searchPresetPlaces`.
+- `lib/domain/routeCheck.ts` (baru), dan `MIN_ROUTE_KM = 0.2` di `lib/domain/limits.ts` (sebelumnya angka langsung di mock).
+- `lib/mock/routeGeometry.ts`: `mockRouteLines`, garis rute tiruan dengan jarak dan waktu, untuk mock dan server development.
+- `docker-compose.yml`: service `osrm-car` dan `osrm-bicycle` (profile `routing`, tidak ikut menyala dengan `db:up`).
+- `package.json`: script `osrm:prepare`, `osrm:up`, `osrm:down`, dan `db:route-check`.
+- `scripts/check-boundaries.mjs`: pengecualian `lib/api` tinggal 4 file, dan `lib/server` boleh memuat `lib/mock/routeGeometry` lewat `await import()` untuk garis tiruan saat development.
+- Tidak ada komponen UI yang diubah.
+
+### Untuk frontend
+
+- **Kotak tempat belum memakai pencarian.** `searchPlaces(q, near)` sudah ada di `lib/api/route.ts`. Usulan: panggil saat pengguna mengetik (jeda sekitar 300 ms, minimal 2 huruf), kirim titik tengah peta atau lokasi pengguna sebagai `near`, dan tampilkan `detail` di bawah nama. `city` hasil pencarian bisa nama kota apa saja atau kosong, makanya tipenya `PlaceSearchResult`, bukan `Place`. Sampai itu dibuat, lokasi bebas tetap lewat klik peta atau "Lokasi saya".
+- **Nama rute dari OSRM lebih panjang** dari nama mock. Judul daftar titik rusak memakai `selected.name.toLowerCase()`, jadi tampil "Titik rusak di via jl. mohammad husni thamrin dan jl. jenderal sudirman" (terlihat saat dicoba dengan OSRM). Usulan: tampilkan nama apa adanya, atau ganti judulnya jadi "Titik rusak di rute ini". Nama yang panjang juga membuat kartu rute tinggi di layar sempit.
+- **`/metodologi`** menyebut waktu tempuh sebagai "perkiraan tiruan, belum dari layanan rute sungguhan". Saat OSRM dipakai, waktu tempuh datang dari OSRM tanpa data lalu lintas, jadi kalimat itu perlu disesuaikan. Ini perubahan UI, jadi tidak diubah dari sisi backend.
+- **Jumlah rute bisa 1 sampai 3**, sedangkan mock selalu 3. Daftar rute dan peta membaca `alternatives` apa adanya, jadi seharusnya tetap tampil benar. Dengan satu rute, penanda "Paling mulus" dan "Tercepat" ada di rute yang sama. Tampilan dua rute sudah dicoba di browser dan normal; satu rute belum.
+
+### Untuk ML (`ml/service`)
+
+Tidak ada perubahan.
+
+### Berbeda dari rencana
+
+- **Geocoder: Photon.** Di produksi dipasang sendiri di VPS yang sama dengan OSRM. Saat development, instance publik komoot boleh dipakai sesekali.
+- **Data uji lokal hanya DKI Jakarta**, bukan Indonesia atau Jawa. Cakupan produksi diputuskan bersama ukuran VPS di Fase 6.
+- **Pencarian tempat belum dipakai UI** (rencana: `/cek-rute` jalan untuk lokasi bebas). Lokasi bebas sudah bisa lewat klik peta dan "Lokasi saya", dan server menerima titik mana pun.
+- **Sepeda tanpa server sepeda memakai graf mobil tanpa tol**, dengan waktu tempuh dari kecepatan 15 km/jam.
+- **Tambahan di kontrak:** fungsi `searchPlaces` dan tipe `PlaceSearchResult`.
+
+### Perlu diketahui ke depan
+
+- **OSRM dan Photon tidak punya login.** Di VPS, keduanya perlu dilindungi, misalnya dengan reverse proxy yang meminta header rahasia (seperti `CLASSIFY_KEY`) atau dengan membatasi siapa yang boleh menghubunginya. Server belum mengirim header rahasia ke keduanya; menambahkannya cukup kecil.
+- **Tol yang boleh dilewati motor.** Rute motor menghindari semua jalan yang bertanda tol di OSM. Tol Bali Mandara punya jalur khusus motor. Kalau jalur itu juga bertanda tol di OSM, rute motor di Bali tidak akan lewat sana. Perlu dicek kalau data meluas ke luar Jakarta. Di Jakarta, motor memang tidak boleh masuk tol.
+- **Data OSRM perlu diperbarui** secara berkala. Di lokal: `npm run osrm:down`, lalu `npm run osrm:prepare -- --fresh`, lalu `npm run osrm:up`. Untuk produksi, jadwalnya diatur di Fase 6.
+- **Cache pencarian tempat ada di memori tiap instance server.** Di Vercel, tiap instance punya cache sendiri. Untuk sekarang itu cukup.
+- **Photon publik** (photon.komoot.io) punya batas pemakaian wajar dan tidak dijamin selalu ada, jadi tidak untuk produksi.
+
+### Ukuran OSRM untuk data Jakarta
+
+Diukur di laptop development, sebagai bahan memilih ukuran VPS di Fase 6:
+
+| Apa | Ukuran |
+|---|---|
+| Data OSM DKI Jakarta | 77 MB |
+| Graf mobil, graf sepeda | 188 MB, 211 MB |
+| Image Docker OSRM | 391 MB |
+| RAM per server OSRM (mobil, sepeda) | sekitar 143 MB |
+| Membangun graf mobil, graf sepeda | sekitar 33 detik, 22 detik |
+
+Data Pulau Jawa (859 MB) sekitar 11 kali data Jakarta. Kalau kebutuhannya naik sebanding, kedua server butuh sekitar 3 GB RAM dan 5 GB disk. Angka itu hanya perkiraan dan perlu diukur sebelum memilih VPS.
+
+Server download.openstreetmap.fr lambat saat dicoba: sekitar 16 KB/detik, dan koneksinya beberapa kali putus. Mengunduh 76 MB makan waktu lebih dari satu jam. Image OSRM dari ghcr.io selesai dalam 33 detik.
+
+### Berikutnya
+
+Fase 6: produksi. Ukuran VPS dan cakupan data OSRM dan Photon diputuskan di sana, dengan angka di atas sebagai titik awal.
+
 ## Fase 3: login dan dasbor staf (10 Desember 2026)
 
 ### Ringkasnya
