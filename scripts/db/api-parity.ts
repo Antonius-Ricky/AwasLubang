@@ -1,16 +1,23 @@
 /**
  * Read API against the mock, on the seeded database (part of npm run db:check):
  * the server code behind app/api must return what the mock returns for the
- * same data. Read-only.
+ * same data. Read-only. The route check runs on the mock route lines here; real
+ * roads (OSRM) are checked by scripts/db/route-check.ts.
  */
-import type { LeaderboardMetric, LeaderboardView, Report, ReportFilters } from "@/lib/types";
+import type { LeaderboardMetric, LeaderboardView, Report, ReportFilters, RouteOptions } from "@/lib/types";
+import { VEHICLE_MODES } from "@/lib/domain/enums";
 import { buildLeaderboard } from "@/lib/domain/leaderboard";
 import { DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
 import { nearestRegion } from "@/lib/domain/regions";
+import { PLACES } from "@/lib/domain/places";
 import { nearbyOpenReports } from "@/lib/domain/reportQuery";
+import { routeDistanceProblem, scoreRoutes } from "@/lib/domain/routeCheck";
 import { computeNationalStats, computeStats } from "@/lib/domain/stats";
 import { PROVINCES, REGIONS } from "@/lib/mock/geo";
+import { mockRouteLines } from "@/lib/mock/routeGeometry";
 import { allReports as mockReports, queryReports } from "@/lib/mock/store";
+import { checkRoute, type RouteFinder } from "@/lib/server/checkRoute";
+import { HttpError } from "@/lib/server/http";
 import { getRegionBySlug, listProvinces, listRegions, lookupRegion } from "@/lib/server/regions";
 import { findNearby, getReport, listReports } from "@/lib/server/reports";
 import { leaderboard, nationalStats, regionStats } from "@/lib/server/stats";
@@ -139,4 +146,39 @@ export async function checkApiParity(ok: Ok, bad: Fail): Promise<void> {
   }
   if (boardDiff.length) bad("GET /leaderboard", `${boardDiff.length} differ, e.g. ${boardDiff.slice(0, 2).join("; ")}`);
   else ok("GET /leaderboard matches the mock", `${metrics.length * views.length * 3} queries`);
+
+  // Route check: the server on the mock route lines, for every preset pair, vehicle and time of day.
+  const routeDiff: string[] = [];
+  let checks = 0;
+  let routed = 0;
+  const mockLines: RouteFinder = async (o, d, vehicle) => mockRouteLines(o, d, vehicle);
+  for (const a of PLACES) {
+    for (const b of PLACES) {
+      if (a === b) continue;
+      const origin = { lat: a.lat, lng: a.lng, label: a.name };
+      const destination = { lat: b.lat, lng: b.lng, label: b.name };
+      const problem = routeDistanceProblem(origin, destination);
+      for (const vehicle of VEHICLE_MODES) {
+        for (const night of [false, true]) {
+          const options: RouteOptions = { vehicle, night };
+          const label = `${a.id}>${b.id} ${vehicle}${night ? " malam" : ""}`;
+          checks += 1;
+          const result = await checkRoute({ origin, destination, options }, null, mockLines).catch((e: unknown) => e);
+          if (problem) {
+            if (!(result instanceof HttpError && result.code === problem)) routeDiff.push(`${label} (expected ${problem})`);
+            continue;
+          }
+          routed += 1;
+          if (result instanceof Error) {
+            routeDiff.push(`${label} (${result.message})`);
+            continue;
+          }
+          const alternatives = scoreRoutes(mockRouteLines(origin, destination, vehicle), mock, options);
+          if (!same(result, { origin, destination, options, alternatives })) routeDiff.push(label);
+        }
+      }
+    }
+  }
+  if (routeDiff.length) bad("POST /routes/check", `${routeDiff.length} of ${checks} differ from the mock, e.g. ${routeDiff.slice(0, 3).join("; ")}`);
+  else ok("POST /routes/check matches the mock", `${checks} checks between presets, ${routed} with routes (mock route lines)`);
 }

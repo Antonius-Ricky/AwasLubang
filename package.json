@@ -23,6 +23,10 @@
     "db:check": "tsx scripts/db/check.ts",
     "db:write-check": "tsx scripts/db/write-check.ts",
     "db:staff-check": "tsx scripts/db/staff-check.ts",
+    "db:route-check": "tsx scripts/db/route-check.ts",
+    "osrm:prepare": "tsx scripts/osrm/prepare.ts",
+    "osrm:up": "docker compose --profile routing up -d osrm-car osrm-bicycle",
+    "osrm:down": "docker compose --profile routing stop osrm-car osrm-bicycle",
     "staff:create-admin": "tsx scripts/staff/create-admin.ts",
     "staff:reset-link": "tsx scripts/staff/reset-link.ts"
   },

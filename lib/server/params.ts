@@ -10,6 +10,7 @@ import {
   REPORT_STATUSES,
 } from "@/lib/domain/enums";
 import { DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
+import { MAX_QUERY_CHARS } from "./geocoder";
 import { HttpError } from "./http";
 
 /**
@@ -78,6 +79,12 @@ const nearby = z.object({
 
 const point = z.object({ lat, lng });
 
+/** GET /places: without q the presets, with q a place search, near lat,lng when both are given. */
+const placeQuery = z
+  .object({ q: z.string().max(MAX_QUERY_CHARS).optional(), lat: lat.optional(), lng: lng.optional() })
+  .refine((p) => (p.lat === undefined) === (p.lng === undefined), { path: ["lat"], message: "lat and lng go together" })
+  .transform(({ q, lat, lng }) => ({ q, near: lat !== undefined && lng !== undefined ? { lat, lng } : null }));
+
 const leaderboard = z.object({
   metric: z.enum(LEADERBOARD_METRICS),
   view: z.enum(LEADERBOARD_VIEWS).optional(),
@@ -106,3 +113,5 @@ export const parseNearby = (params: URLSearchParams): { lat: number; lng: number
 export const parsePoint = (params: URLSearchParams): { lat: number; lng: number } => parse(point, params);
 
 export const parseLeaderboardQuery = (params: URLSearchParams): LeaderboardQuery => parse(leaderboard, params);
+
+export const parsePlaceQuery = (params: URLSearchParams): { q?: string; near: { lat: number; lng: number } | null } => parse(placeQuery, params);
