@@ -222,7 +222,7 @@ Fungsi yang juga perlu diganti: `getReportByIdForMetadata`, `getRegionForMetadat
 | **2. API tulis (anonim)** | upload foto, `POST /reports`, upvote, fix confirmation, `/classify` (masih mock), rate limit | Alur `/lapor` dan konfirmasi perbaikan jalan ujung ke ujung |
 | **3. Login + dasbor staf** | tabel auth, endpoint auth, undangan via email, `/masuk`, `/dasbor`, antrean review, klaim petugas, audit log | Admin bisa undang moderator & petugas; petugas bisa klaim, warga mengonfirmasi |
 | **4. ML** | service FastAPI + ONNX, ganti mock classifier | Foto asli diklasifikasi model |
-| **5. Rute & tempat** | OSRM (data OSM Indonesia/Jawa), geocoder (Photon/Nominatim self-host atau API berbayar) | `/cek-rute` jalan untuk lokasi bebas, bukan hanya preset |
+| **5. Rute & tempat** | OSRM (data OSM DKI Jakarta saja, lihat bagian 10), geocoder (Photon/Nominatim self-host atau API berbayar) | `/cek-rute` jalan untuk lokasi bebas, bukan hanya preset |
 | **6. Produksi** | test (vitest untuk domain + integration test API), deploy, backup DB, monitoring error | Bisa dipakai publik |
 
 Kontrak tetap: jangan ubah bentuk tipe di `lib/types.ts` tanpa kesepakatan, karena frontend bergantung padanya. Kalau perlu field baru, tambahkan (jangan ganti nama).
@@ -252,6 +252,22 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 | Hosting | **Vercel.** Database dan foto memakai layanan terkelola (lihat di bawah); service ML dan OSRM tetap di VPS terpisah. |
 | Pembagian tugas | Backend dan login: arlxaa. Frontend dan ML: Antonius-Ricky. |
 | Email (undangan, reset password) | Tanpa layanan email: admin menyalin link undangan dan reset dari dasbor, lalu mengirimkannya sendiri (diputuskan di Fase 3). |
+
+### Keputusan 13 Desember 2026
+
+- **Data peta untuk rute (OSRM) hanya DKI Jakarta**, juga di produksi, karena data seluruh Indonesia atau Jawa terlalu berat. Ini menggantikan "Indonesia/Jawa" di bagian 8. `/cek-rute` hanya melayani rute di dalam Jakarta, di mode mock dan database: semua 12 preset tempat ada di Jakarta, dan titik di luar `ROUTE_AREA` (`lib/domain/limits.ts`, kotak di sekitar Jakarta) dijawab `outside_coverage`. Keputusan ini tidak membatasi wilayah laporan warga.
+- **Foto laporan dan konfirmasi perbaikan hanya dari kamera di dalam aplikasi**, bukan dari galeri. Lokasi GPS dan waktu dicatat saat memotret, lalu diperiksa lagi di server: foto maksimal 1 jam, akurasi GPS maksimal 100 m, pin laporan maksimal 50 m dari titik foto, dan radius konfirmasi 30 m diukur dari titik foto. Aturannya ada di `lib/domain/captureProof.ts` dan angkanya di `lib/domain/limits.ts`.
+  - `POST /reports` wajib membawa `capture_lat`, `capture_lng`, `capture_accuracy`, dan `capture_age_ms`. `POST /reports/:id/fix-confirmations` wajib membawa `capture_accuracy` dan `capture_age_ms`.
+  - Migrasi `0004_capture_proof` menambah kolom di `reports` dan `fix_confirmations`. Titik foto tidak ditampilkan ke publik, hanya waktu dan akurasinya.
+  - GPS palsu tetap mungkin, dan warga tanpa kamera atau GPS tidak bisa melapor.
+
+### Yang masih berbeda dari rencana (per 13 Desember 2026)
+
+- `ml/service` belum memeriksa header `X-Classify-Key`.
+- Klaim perbaikan petugas (`claim-fix`) belum menerima foto.
+- Tidak ada endpoint tolak laporan; moderator memakai `hide`.
+- 2FA admin belum dibuat.
+- Belum ada CI. Pengujian API berjalan lewat script (`db:check`, `db:write-check`, `db:staff-check`) yang dijalankan manual.
 
 ### Dampak hosting di Vercel
 
