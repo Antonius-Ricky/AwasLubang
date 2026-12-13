@@ -8,9 +8,12 @@
  *
  * Loops alternate between two scenes:
  *   car    the front wheel drops into the hole, suspension bounce, dented fender
- *   motor  the bike flips over the hole and goes up in a cartoon "DUAR!" burst;
- *          the rider is thrown clear and lands dazed (slapstick, never gory)
+ *          (a different body style and paint every time, see carShapes.ts)
+ *   motor  the bike flips over the hole and explodes (fireball, shockwave,
+ *          smoke); the rider is thrown clear and lands dazed (never gory)
  */
+
+import { CAR_SHAPES } from "./carShapes";
 
 export const VB_W = 1200;
 export const VB_H = 420;
@@ -33,7 +36,7 @@ export const M_FRONT_X = 82;
 export const M_CENTER = { x: 41, y: -35 }; // flip pivot: rotating 180° here lands it upside down on the road
 export const RIDER_HIP = { x: 30, y: -44 };
 
-const CAR_ENTER = 1.6;
+export const CAR_ENTER = 1.6;
 const CAR_EXIT = 1.6;
 const CAR_CRUISE_AFTER_HIT = 2.0;
 
@@ -46,7 +49,7 @@ const MOTO_BOOM_AT = 0.65; // seconds after impact
 const TILE_W = 1200;
 
 /** Paints: palette-only (no danger red: red is reserved for danger states). */
-export const CAR_COLORS = ["#EBEAE5", "#F5B800", "#5B7083", "#9D9F9C"] as const;
+export const CAR_COLORS = ["#EBEAE5", "#F5B800", "#5B7083", "#9D9F9C", "#3E5C55"] as const;
 export const JACKET_COLORS = ["#5B7083", "#9D9F9C", "#3E5C55"] as const;
 
 export type Vehicle = "car" | "motor";
@@ -59,6 +62,10 @@ export type LoopConfig = {
   /** Loop time at which the front wheel is centred over the pothole. */
   tHit: number;
   holeRx: number;
+  /** Index into CAR_SHAPES. */
+  shape: number;
+  /** The previous loop's pothole, still scrolling out of view. x is at t = 0. */
+  trail: { x: number; holeRx: number } | null;
   color: string;
   jacket: string;
   duration: number;
@@ -96,8 +103,9 @@ export type MotoFrame = {
   boomX: number;
   boomY: number;
   flash: number;
-  burstScale: number;
-  burstOpacity: number;
+  fire: Puff[];
+  ringR: number;
+  ringOpacity: number;
   smoke: Puff[];
   wreckX: number;
   wreckOpacity: number;
@@ -108,6 +116,8 @@ export type Frame = {
   vehicle: Vehicle;
   holeX: number;
   holeScale: number;
+  trailX: number;
+  trailScale: number;
   caption: number;
   captionScale: number;
   shakeX: number;
@@ -141,15 +151,46 @@ export const SMOKE_PUFFS = Array.from({ length: 8 }, (_, i) => {
   };
 });
 
-/** Loop 0 (car) is fixed: it is the SSR frame and the reduced-motion frame. Odd loops are motorcycles. */
-export function makeLoop(index: number): LoopConfig {
+/** Fireball blobs. The first is the core; the rest billow out around it. */
+export const FIRE_PUFFS = Array.from({ length: 9 }, (_, i) => {
+  const rand = mulberry32(700 + i);
+  const core = i === 0;
+  return {
+    angle: -Math.PI * 1.1 + ((i - 1) / 7) * Math.PI * 1.2 + (rand() - 0.5) * 0.5,
+    reach: core ? 0 : 45 + rand() * 50,
+    size: core ? 1.5 : 0.65 + rand() * 0.55,
+    delay: core ? 0 : rand() * 0.12,
+    life: core ? 0.6 : 0.45 + rand() * 0.35,
+  };
+});
+
+/**
+ * The part of a loop the next loop needs too. A new pothole must start beyond
+ * the right edge (no popping into view), which sets the lower bound of tHit.
+ */
+function loopTiming(index: number) {
   const rand = mulberry32(1000 + index * 7919);
   const vehicle: Vehicle = index % 2 === 1 ? "motor" : "car";
   const first = index === 0;
-  const tHit = first ? 2.6 : vehicle === "car" ? 2.3 + rand() * 0.6 : 2.2 + rand() * 0.5;
+  const tHit = first ? 2.7 : vehicle === "car" ? 2.65 + rand() * 0.45 : 2.8 + rand() * 0.4;
   const holeRx = first ? BASE_HOLE_RX : 32 + rand() * 12;
-  const color = CAR_COLORS[Math.floor(index / 2) % CAR_COLORS.length] ?? CAR_COLORS[0];
-  const jacket = JACKET_COLORS[Math.floor(index / 2) % JACKET_COLORS.length] ?? JACKET_COLORS[0];
+  const duration =
+    vehicle === "car" ? tHit + CAR_CRUISE_AFTER_HIT + CAR_EXIT : tHit + MOTO_HOLD + MOTO_RAMP;
+  return { rand, vehicle, tHit, holeRx, duration };
+}
+
+/** Loop 0 (car) is fixed: it is the SSR frame and the reduced-motion frame. Odd loops are motorcycles. */
+export function makeLoop(index: number): LoopConfig {
+  const { rand, vehicle, tHit, holeRx, duration } = loopTiming(index);
+  const n = Math.floor(index / 2);
+  const shape = n % CAR_SHAPES.length;
+  const color = CAR_COLORS[n % CAR_COLORS.length] ?? CAR_COLORS[0];
+  const jacket = JACKET_COLORS[n % JACKET_COLORS.length] ?? JACKET_COLORS[0];
+
+  const prev = index > 0 ? loopTiming(index - 1) : null;
+  const trail = prev
+    ? { x: hitX(prev) + worldDist(prev, prev.tHit) - worldDist(prev, prev.duration), holeRx: prev.holeRx }
+    : null;
 
   const particles: Particle[] = Array.from({ length: PARTICLE_COUNT }, () =>
     vehicle === "car"
@@ -165,17 +206,16 @@ export function makeLoop(index: number): LoopConfig {
           vy: -180 - rand() * 380,
           size: 3 + rand() * 6,
           life: 0.8 + rand() * 0.7,
-          shade: ["#F5B800", "#EBEAE5", "#9D9F9C", "#5c5d61"][Math.floor(rand() * 4)] ?? "#9D9F9C",
+          shade: ["#F5B800", "#C2571B", "#EBEAE5", "#5c5d61"][Math.floor(rand() * 4)] ?? "#F5B800",
         },
   );
 
-  const duration =
-    vehicle === "car" ? tHit + CAR_CRUISE_AFTER_HIT + CAR_EXIT : tHit + MOTO_HOLD + MOTO_RAMP;
   const caption = vehicle === "car" ? "Satu lubang. Satu kerusakan." : "Satu lubang. Satu kecelakaan.";
-  return { seed: index, vehicle, tHit, holeRx, color, jacket, duration, caption, particles };
+  return { seed: index, vehicle, tHit, holeRx, shape, trail, color, jacket, duration, caption, particles };
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const smoothstep = (x: number) => x * x * (3 - 2 * x);
 const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
 const easeInCubic = (x: number) => x * x * x;
 const easeOutQuad = (x: number) => 1 - (1 - x) * (1 - x);
@@ -204,7 +244,7 @@ function wheelDrop(wheelX: number, holeX: number, holeRx: number) {
  * World distance the camera has travelled within a loop (analytic integral of speed).
  * Car: constant speed. Motor: constant until the crash, decelerate to 0, hold, ramp back up.
  */
-export function worldDist(cfg: LoopConfig, t: number): number {
+export function worldDist(cfg: Pick<LoopConfig, "vehicle" | "tHit">, t: number): number {
   if (cfg.vehicle === "car" || t <= cfg.tHit) return SPEED * t;
   const d1 = SPEED * cfg.tHit;
   const tau = t - cfg.tHit;
@@ -217,14 +257,14 @@ export function worldDist(cfg: LoopConfig, t: number): number {
 }
 
 /** Screen x where the front wheel meets the hole. */
-function hitX(cfg: LoopConfig) {
+function hitX(cfg: Pick<LoopConfig, "vehicle">) {
   return cfg.vehicle === "car" ? CAR_REST_X + FRONT_WHEEL_X : MOTO_REST_X + M_FRONT_X;
 }
 
 function shake(tau: number, window: number, amp: number) {
   if (tau <= 0 || tau >= window) return { x: 0, y: 0 };
-  const a = amp * (1 - tau / window);
-  return { x: a * Math.sin(tau * 90), y: a * 0.6 * Math.cos(tau * 73) };
+  const a = amp * (1 - tau / window) ** 2;
+  return { x: a * Math.sin(tau * 48), y: a * 0.6 * Math.sin(tau * 37) };
 }
 
 function carFrame(cfg: LoopConfig, t: number, dist: number, holeX: number): CarFrame {
@@ -238,15 +278,21 @@ function carFrame(cfg: LoopConfig, t: number, dist: number, holeX: number): CarF
   const tRear = cfg.tHit + WHEELBASE / SPEED;
   const sFront = spring(t - cfg.tHit);
   const sRear = spring(t - tRear);
+  // Weight transfer: the nose dips while braking in and lifts while accelerating out.
+  const brake = 1.6 * Math.sin(Math.PI * clamp01((t - 0.7) / 1.2)) ** 2;
+  const squat = -1.6 * smoothstep(clamp01((t - exitStart) / 0.5));
+  const idle = 0.6 * Math.sin(t * 9);
 
   return {
     x,
     // Positive = down. Positive pitch = clockwise = nose down (car faces right).
-    bodyY: (frontDrop + rearDrop) * 0.5 + 9 * sFront + 5 * sRear,
-    pitch: (Math.atan2(frontDrop - rearDrop, WHEELBASE) * 180) / Math.PI + 2.6 * sFront - 2 * sRear,
+    bodyY: (frontDrop + rearDrop) * 0.5 + 9 * sFront + 5 * sRear + idle,
+    pitch: (Math.atan2(frontDrop - rearDrop, WHEELBASE) * 180) / Math.PI + 2.6 * sFront - 2 * sRear + brake + squat,
     frontDrop,
     rearDrop,
-    wheelRot: (((dist + x) / WHEEL_R) * 180) / Math.PI,
+    // Road speed only. Adding the car's own travel on entry and exit turns the
+    // spokes so far per frame that they appear to rotate backwards.
+    wheelRot: ((dist / WHEEL_R) * 180) / Math.PI,
     damage: clamp01((t - cfg.tHit - 0.08) / 0.1),
   };
 }
@@ -267,7 +313,7 @@ function motoFrame(cfg: LoopConfig, t: number, dist: number, holeX: number): Mot
   if (tau < 0) {
     bikeX = t < MOTO_ENTER ? -160 + (MOTO_REST_X + 160) * easeOutCubic(t / MOTO_ENTER) : MOTO_REST_X;
     frontDrop = wheelDrop(bikeX + M_FRONT_X, holeX, cfg.holeRx);
-    bikeY = 0.8 * Math.sin(t * 38) * 0.5; // road buzz
+    bikeY = 0.5 * Math.sin(t * 14); // road buzz
     bikeRot = (Math.atan2(frontDrop, M_FRONT_X) * 180) / Math.PI;
   } else {
     // Flip forward over the hole, landing upside down.
@@ -278,8 +324,8 @@ function motoFrame(cfg: LoopConfig, t: number, dist: number, holeX: number): Mot
   }
   const wheelRot =
     tau < 0
-      ? (((dist + bikeX) / M_WHEEL_R) * 180) / Math.PI
-      : (((worldDist(cfg, cfg.tHit) + MOTO_REST_X) / M_WHEEL_R) * 180) / Math.PI + tau * 900; // spins freely in the air
+      ? ((dist / M_WHEEL_R) * 180) / Math.PI
+      : ((worldDist(cfg, cfg.tHit) / M_WHEEL_R) * 180) / Math.PI + tau * 900; // spins freely in the air
 
   // Rider: rides along, then is thrown clear, tumbles once and lands sitting, dazed.
   let riderX: number;
@@ -313,8 +359,20 @@ function motoFrame(cfg: LoopConfig, t: number, dist: number, holeX: number): Mot
   const boomX = MOTO_REST_X + 70 + M_CENTER.x - shiftAtBoom;
   const boomY = GROUND_Y + M_CENTER.y;
   const flash = tauB >= 0 ? Math.max(0, 1 - tauB / 0.18) : 0;
-  const burstScale = tauB < 0 ? 0 : tauB < 0.25 ? easeOutBack(tauB / 0.25) : 1 + 0.25 * clamp01((tauB - 0.25) / 0.8);
-  const burstOpacity = tauB < 0 ? 0 : 1 - clamp01((tauB - 0.45) / 0.6);
+  const ring = clamp01(tauB / 0.45);
+  const ringOpacity = tauB < 0 ? 0 : 0.8 * (1 - ring);
+
+  const fire: Puff[] = FIRE_PUFFS.map((p) => {
+    const u = clamp01((tauB - p.delay) / p.life);
+    if (u <= 0) return { x: boomX, y: boomY, r: 0, opacity: 0 };
+    const spread = easeOutCubic(u);
+    return {
+      x: boomX + Math.cos(p.angle) * p.reach * spread,
+      y: boomY + Math.sin(p.angle) * p.reach * 0.8 * spread - 34 * u,
+      r: (16 + 46 * spread) * p.size,
+      opacity: 1 - easeInCubic(u),
+    };
+  });
 
   const smoke: Puff[] = SMOKE_PUFFS.map((p) => {
     if (tauB < 0) return { x: boomX, y: boomY, r: 0, opacity: 0 };
@@ -343,8 +401,9 @@ function motoFrame(cfg: LoopConfig, t: number, dist: number, holeX: number): Mot
     boomX,
     boomY,
     flash,
-    burstScale,
-    burstOpacity,
+    fire,
+    ringR: 24 + 190 * easeOutCubic(ring),
+    ringOpacity,
     smoke,
     wreckX,
     wreckOpacity: t >= tBoom ? cleanup : 0,
@@ -371,8 +430,8 @@ export function computeFrame(cfg: LoopConfig, t: number, baseDist: number): Fram
   const captionScale = 0.85 + 0.15 * easeOutBack(clamp01((t - tCaption) / 0.25));
 
   // Screen shake: small bump on impact, bigger one for the motorcycle burst.
-  const s1 = shake(t - cfg.tHit, 0.35, car ? 4 : 3);
-  const s2 = moto ? shake(t - cfg.tHit - MOTO_BOOM_AT, 0.5, 9) : { x: 0, y: 0 };
+  const s1 = shake(t - cfg.tHit, 0.4, 3);
+  const s2 = moto ? shake(t - cfg.tHit - MOTO_BOOM_AT, 0.5, 8) : { x: 0, y: 0 };
 
   // Particles: dust from the hole (car) or sparks/parts from the burst (motor).
   const originX = moto ? moto.boomX : CAR_REST_X + FRONT_WHEEL_X + 6;
@@ -391,6 +450,8 @@ export function computeFrame(cfg: LoopConfig, t: number, baseDist: number): Fram
     vehicle: cfg.vehicle,
     holeX,
     holeScale: cfg.holeRx / BASE_HOLE_RX,
+    trailX: cfg.trail ? cfg.trail.x - dist : -200,
+    trailScale: (cfg.trail?.holeRx ?? BASE_HOLE_RX) / BASE_HOLE_RX,
     caption,
     captionScale,
     shakeX: s1.x + s2.x,
