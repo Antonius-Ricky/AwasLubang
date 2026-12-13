@@ -255,7 +255,7 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 
 ### Keputusan 13 Desember 2026
 
-- **Data peta untuk rute (OSRM) hanya DKI Jakarta**, juga di produksi, karena data seluruh Indonesia atau Jawa terlalu berat. Ini menggantikan "Indonesia/Jawa" di bagian 8. Akibatnya `/cek-rute` di mode database hanya melayani rute di dalam Jakarta: 6 dari 12 preset tempat ada di Bandung dan akan dijawab `outside_coverage`. Keputusan ini tidak membatasi wilayah laporan warga.
+- **Data peta untuk rute (OSRM) hanya DKI Jakarta**, juga di produksi, karena data seluruh Indonesia atau Jawa terlalu berat. Ini menggantikan "Indonesia/Jawa" di bagian 8. `/cek-rute` hanya melayani rute di dalam Jakarta, di mode mock dan database: semua 12 preset tempat ada di Jakarta, dan titik di luar `ROUTE_AREA` (`lib/domain/limits.ts`, kotak di sekitar Jakarta) dijawab `outside_coverage`. Keputusan ini tidak membatasi wilayah laporan warga.
 - **Foto laporan dan konfirmasi perbaikan hanya dari kamera di dalam aplikasi**, bukan dari galeri. Lokasi GPS dan waktu dicatat saat memotret, lalu diperiksa lagi di server: foto maksimal 1 jam, akurasi GPS maksimal 100 m, pin laporan maksimal 50 m dari titik foto, dan radius konfirmasi 30 m diukur dari titik foto. Aturannya ada di `lib/domain/captureProof.ts` dan angkanya di `lib/domain/limits.ts`.
   - `POST /reports` wajib membawa `capture_lat`, `capture_lng`, `capture_accuracy`, dan `capture_age_ms`. `POST /reports/:id/fix-confirmations` wajib membawa `capture_accuracy` dan `capture_age_ms`.
   - Migrasi `0004_capture_proof` menambah kolom di `reports` dan `fix_confirmations`. Titik foto tidak ditampilkan ke publik, hanya waktu dan akurasinya.
