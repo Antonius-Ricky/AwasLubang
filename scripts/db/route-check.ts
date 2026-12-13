@@ -152,7 +152,12 @@ async function main(): Promise<void> {
   }
   if (!carOnToll) console.log("  note No car route above uses a toll road, so the motor check proves little; try other points.");
 
-  await expectRefusal("Bandung is outside the Jakarta map", place("gedung-sate"), place("itb"), "outside_coverage");
+  await expectRefusal(
+    "Bandung is outside the Jakarta map",
+    { lat: -6.9025, lng: 107.6188, label: "Gedung Sate" },
+    { lat: -6.8915, lng: 107.6107, label: "Kampus ITB" },
+    "outside_coverage",
+  );
   // About 9 km past the Jakarta border and 30 km from Monas, so not too far to check.
   await expectRefusal("Depok is outside the Jakarta map", place("monas"), { lat: -6.4487, lng: 106.8025, label: "Stasiun Citayam" }, "outside_coverage");
 

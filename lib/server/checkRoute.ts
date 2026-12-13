@@ -3,7 +3,14 @@ import { z } from "zod";
 import type { LngLat, RouteResult, VehicleMode } from "@/lib/types";
 import { VEHICLE_MODES } from "@/lib/domain/enums";
 import { MAX_ROUTE_KM } from "@/lib/domain/limits";
-import { routeBbox, routeDistanceProblem, scoreRoutes, type RouteLine } from "@/lib/domain/routeCheck";
+import {
+  inRouteArea,
+  OUTSIDE_ROUTE_AREA_MESSAGE,
+  routeBbox,
+  routeDistanceProblem,
+  scoreRoutes,
+  type RouteLine,
+} from "@/lib/domain/routeCheck";
 import { reports } from "./db/schema";
 import { HttpError } from "./http";
 import { allReports } from "./reports";
@@ -44,6 +51,8 @@ export async function checkRoute(
   const problem = routeDistanceProblem(origin, destination);
   if (problem === "too_close") throw new HttpError(422, "too_close", "Asal dan tujuan terlalu dekat. Pilih titik yang berbeda.");
   if (problem === "too_far") throw new HttpError(422, "too_far", `Rute terlalu jauh untuk dicek (maks ${MAX_ROUTE_KM} km garis lurus).`);
+
+  if (!inRouteArea(origin) || !inRouteArea(destination)) throw new HttpError(422, "outside_coverage", OUTSIDE_ROUTE_AREA_MESSAGE);
 
   const lines = await find(origin, destination, options.vehicle);
   // Only reports in the box around the lines can be near one; the shared rule decides which are.

@@ -22,6 +22,12 @@ export const MIN_ROUTE_KM = 0.2;
 /** Longest straight-line distance the route checker accepts. */
 export const MAX_ROUTE_KM = 40;
 
+/**
+ * The route check covers DKI Jakarta only (the map data of the routing engine).
+ * A box around the city: it also takes in a little of Tangerang and Bekasi.
+ */
+export const ROUTE_AREA = { south: -6.38, north: -6.08, west: 106.68, east: 106.98 };
+
 /** Regions with fewer reports than this are listed separately, not ranked. */
 export const DEFAULT_MIN_REPORTS = 5;
 

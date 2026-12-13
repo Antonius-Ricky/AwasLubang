@@ -1,6 +1,6 @@
 import { distance, lineString, nearestPointOnLine, point, pointToLineDistance } from "@turf/turf";
 import type { DangerLevel, LngLat, Report, RouteAlternative, RouteHazard, RouteOptions } from "@/lib/types";
-import { MAX_ROUTE_KM, MIN_ROUTE_KM, ROUTE_BUFFER_M } from "./limits";
+import { MAX_ROUTE_KM, MIN_ROUTE_KM, ROUTE_AREA, ROUTE_BUFFER_M } from "./limits";
 import { countsAsOpen } from "./repairStatus";
 import { comfortLabel, comfortScore, hazardWeight } from "./routeScore";
 
@@ -30,6 +30,13 @@ export function routeDistanceProblem(origin: LngLat, destination: LngLat): Route
   if (km < MIN_ROUTE_KM) return "too_close";
   if (km > MAX_ROUTE_KM) return "too_far";
   return null;
+}
+
+export const OUTSIDE_ROUTE_AREA_MESSAGE = "Cek rute baru melayani Jakarta. Pilih asal dan tujuan di dalam Jakarta.";
+
+/** Whether the route check covers this point (ROUTE_AREA in ./limits). */
+export function inRouteArea({ lat, lng }: LngLat): boolean {
+  return lat >= ROUTE_AREA.south && lat <= ROUTE_AREA.north && lng >= ROUTE_AREA.west && lng <= ROUTE_AREA.east;
 }
 
 /**

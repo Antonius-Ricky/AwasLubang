@@ -69,6 +69,13 @@ describe("checkRoute", () => {
     expect(result.alternatives[0]!.hazards.map((h) => h.report.id)).toEqual(["on-route"]);
   });
 
+  it("refuses a point outside Jakarta before asking the engine", async () => {
+    const depok = { lat: -6.4487, lng: 106.8025, label: "Stasiun Citayam" };
+    expect(await refusal(checkRoute({ origin, destination: depok, options }, null))).toEqual({ status: 422, code: "outside_coverage" });
+    expect(await refusal(checkRoute({ origin: depok, destination, options }, null))).toEqual({ status: 422, code: "outside_coverage" });
+    expect(findRoutes).not.toHaveBeenCalled();
+  });
+
   it("refuses points too close or too far apart before asking the engine", async () => {
     const near = { ...origin, lat: origin.lat + 0.001, label: "Dekat" };
     expect(await refusal(checkRoute({ origin, destination: near, options }, null))).toEqual({ status: 422, code: "too_close" });

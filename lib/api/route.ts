@@ -3,7 +3,7 @@ import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
 import { MAX_ROUTE_KM, ROUTE_BUFFER_M } from "@/lib/domain/limits";
 import { PLACES, searchPresetPlaces } from "@/lib/domain/places";
-import { routeDistanceProblem, scoreRoutes } from "@/lib/domain/routeCheck";
+import { inRouteArea, OUTSIDE_ROUTE_AREA_MESSAGE, routeDistanceProblem, scoreRoutes } from "@/lib/domain/routeCheck";
 import { ApiError, apiFetch, jsonInit, mockLatency, toQuery } from "./client";
 
 /** Hazards within ROUTE_BUFFER_M of the route line are counted (values live in lib/domain/limits). */
@@ -38,6 +38,8 @@ export async function checkRoute(origin: RouteEndpoint, destination: RouteEndpoi
   const problem = routeDistanceProblem(origin, destination);
   if (problem === "too_close") throw new ApiError("Asal dan tujuan terlalu dekat. Pilih titik yang berbeda.", "too_close", 422);
   if (problem === "too_far") throw new ApiError(`Rute terlalu jauh untuk mode demo (maks ${MAX_ROUTE_KM} km garis lurus).`, "too_far", 422);
+
+  if (!inRouteArea(origin) || !inRouteArea(destination)) throw new ApiError(OUTSIDE_ROUTE_AREA_MESSAGE, "outside_coverage", 422);
 
   const [{ allReports }, { mockRouteLines }] = await Promise.all([import("@/lib/mock/store"), import("@/lib/mock/routeGeometry")]);
   const lines = mockRouteLines(origin, destination, options.vehicle);

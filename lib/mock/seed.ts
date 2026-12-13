@@ -13,7 +13,7 @@ import type {
 } from "@/lib/types";
 import { deriveSeverityAndDanger } from "@/lib/domain/classification";
 import { DAY_MS } from "@/lib/utils/days";
-import { PLACES, REGIONS, REGION_SEEDS, ROAD_NAMES } from "./geo";
+import { REGIONS, REGION_SEEDS, ROAD_NAMES } from "./geo";
 import { mulberry32, pick, weighted, type Rand } from "./prng";
 import { generateRouteVariants } from "./routeGeometry";
 
@@ -357,6 +357,30 @@ function demoReports(rand: Rand): MockReport[] {
   return list;
 }
 
+/**
+ * Ends of the seeded report corridors. Kept apart from the route checker's
+ * presets (lib/domain/places.ts), so changing those does not reshuffle the
+ * sample data. Bandung stays: its reports feed the map and the leaderboard.
+ */
+const CORRIDOR_POINTS = {
+  Jakarta: [
+    { lat: -6.1754, lng: 106.8272 }, // Monas
+    { lat: -6.1951, lng: 106.8231 }, // Bundaran HI
+    { lat: -6.2443, lng: 106.7982 }, // Blok M
+    { lat: -6.1352, lng: 106.8133 }, // Kota Tua
+    { lat: -6.2099, lng: 106.8502 }, // Stasiun Manggarai
+    { lat: -6.2425, lng: 106.873 }, // Cawang
+  ],
+  Bandung: [
+    { lat: -6.9025, lng: 107.6188 }, // Gedung Sate
+    { lat: -6.9218, lng: 107.607 }, // Alun-alun Bandung
+    { lat: -6.8915, lng: 107.6107 }, // ITB
+    { lat: -6.9147, lng: 107.6022 }, // Stasiun Bandung
+    { lat: -6.9464, lng: 107.5937 }, // Terminal Leuwipanjang
+    { lat: -6.9025, lng: 107.656 }, // Terminal Cicaheum
+  ],
+};
+
 /** ~250 deterministic reports: corridor reports on preset routes + scattered regional reports + showcase. */
 export function buildSeed(): MockReport[] {
   mockDeviceCounter = 0;
@@ -365,9 +389,9 @@ export function buildSeed(): MockReport[] {
   let n = 0;
   const nextId = () => `AL-${String(++n).padStart(5, "0")}`;
 
-  // 1) Corridor reports along the mock roads between preset places.
+  // 1) Corridor reports along the mock roads between fixed points.
   for (const city of ["Jakarta", "Bandung"] as const) {
-    const places = PLACES.filter((p) => p.city === city);
+    const places = CORRIDOR_POINTS[city];
     const provinces = city === "Jakarta" ? ["dki-jakarta"] : ["jawa-barat"];
     for (let i = 0; i < places.length; i++) {
       for (let j = i + 1; j < places.length; j++) {

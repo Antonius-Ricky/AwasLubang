@@ -96,7 +96,7 @@ export function PlaceInput({ label, marker, value, places, onChange, withGeoloca
           aria-activedescendant={open && options[active] ? optionId(active) : undefined}
           autoComplete="off"
           value={busy ?? text}
-          placeholder="Cari tempat, mis. Monas atau Gedung Sate"
+          placeholder="Cari tempat di Jakarta, mis. Monas atau Blok M"
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);

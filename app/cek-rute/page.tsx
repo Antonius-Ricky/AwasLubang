@@ -13,7 +13,7 @@ export default function CekRutePage() {
       <p className="font-mono text-xs uppercase tracking-[0.25em] text-signal">Sebelum berangkat</p>
       <h1 className="mt-3 text-5xl text-ivory sm:text-6xl">Cek rute</h1>
       <p className="mt-3 max-w-2xl text-lg text-muted">
-        Pilih asal dan tujuan. Kami hitung lubang terbuka di sepanjang tiap alternatif rute. Yang tercepat belum tentu yang paling selamat.
+        Pilih asal dan tujuan di Jakarta. Kami hitung lubang terbuka di sepanjang tiap alternatif rute. Yang tercepat belum tentu yang paling selamat.
       </p>
       <div className="mt-8">
         <Suspense fallback={<div className="h-96 animate-pulse rounded-sign bg-surface" />}>

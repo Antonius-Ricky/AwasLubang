@@ -11,8 +11,8 @@ import { hashString, mulberry32 } from "./prng";
  *   v1 "Jalan alternatif" wider arc on the same side
  *   v2 "Jalan kecil"      grid-like staircase on the other side (side streets)
  * The pair is canonicalised so A->B and B->A share the same roads.
- * The seed places corridor reports on these same polylines between preset
- * places, so route checks between presets always find realistic hazards.
+ * The seed places corridor reports on these same polylines between its corridor
+ * points (seed.ts), so checks between most presets find realistic hazards.
  */
 
 export type RouteVariant = { id: "v0" | "v1" | "v2"; name: string; coordinates: [number, number][] };

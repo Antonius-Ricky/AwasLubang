@@ -76,7 +76,7 @@ describe("searchPlaces without a geocoder", () => {
 
   it("searches the presets in development", async () => {
     vi.stubEnv("VERCEL_ENV", "");
-    expect((await searchPlaces("Stasiun")).map((p) => p.id)).toEqual(["manggarai", "stasiun-bandung"]);
+    expect((await searchPlaces("Stasiun")).map((p) => p.id)).toEqual(["manggarai", "tanah-abang"]);
   });
 
   it("refuses in production", async () => {
