@@ -101,6 +101,9 @@ function toApiReport({ report: r, regionName, provinceId }: Loaded, confirmation
     claim_stale: res.claim_stale,
     region_name: regionName,
     province_id: provinceId,
+    // The capture point itself stays on the server (audit); the public sees when, and how precise.
+    captured_at: iso(r.capturedAt),
+    capture_accuracy_m: r.captureAccuracyM ?? undefined,
     repair_progress: {
       repaired: res.repaired_count,
       still_damaged: res.still_damaged_count,

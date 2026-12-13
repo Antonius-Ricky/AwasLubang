@@ -12,7 +12,8 @@ const formOf = (fields: Record<string, unknown>) => {
   return form;
 };
 
-const report = { lat: -6.90808, lng: 107.6105, duration_estimate: null, causes_accidents: true, is_lit: false, road_authority: "regency_city" };
+const capture = { capture_lat: -6.90809, capture_lng: 107.61051, capture_accuracy: 12, capture_age_ms: 90_000 };
+const report = { lat: -6.90808, lng: 107.6105, duration_estimate: null, causes_accidents: true, is_lit: false, road_authority: "regency_city", ...capture };
 
 function refusal(run: () => unknown) {
   try {
@@ -35,7 +36,14 @@ describe("parseReportForm", () => {
       road_authority: "regency_city",
       lane_position: "center",
       description: "Lubang dalam",
+      ...capture,
     });
+  });
+
+  it("requires the capture proof, with a non-negative age", () => {
+    const { capture_age_ms: _, ...withoutAge } = report;
+    expect(refusal(() => parseReportForm(formOf(withoutAge))).message).toContain("capture_age_ms");
+    expect(refusal(() => parseReportForm(formOf({ ...report, capture_age_ms: -1 }))).message).toContain("capture_age_ms");
   });
 
   it("treats empty fields as absent and reads numbers in exponent form", () => {
@@ -57,9 +65,11 @@ describe("parseReportForm", () => {
 });
 
 describe("parseFixConfirmationForm and parseClassifyForm", () => {
-  it("read the verdict and position of a fix confirmation", () => {
-    expect(parseFixConfirmationForm(formOf({ verdict: "still_damaged", lat: -6.2, lng: 106.8 }))).toEqual({ verdict: "still_damaged", lat: -6.2, lng: 106.8 });
-    expect(refusal(() => parseFixConfirmationForm(formOf({ verdict: "unclear", lat: -6.2, lng: 106.8 }))).message).toContain("verdict");
+  it("read the verdict, position and capture proof of a fix confirmation", () => {
+    const fix = { verdict: "still_damaged", lat: -6.2, lng: 106.8, capture_accuracy: 9, capture_age_ms: 4_000 };
+    expect(parseFixConfirmationForm(formOf(fix))).toEqual(fix);
+    expect(refusal(() => parseFixConfirmationForm(formOf({ ...fix, verdict: "unclear" }))).message).toContain("verdict");
+    expect(refusal(() => parseFixConfirmationForm(formOf({ verdict: "repaired", lat: -6.2, lng: 106.8 }))).message).toContain("capture_age_ms");
   });
 
   it("default the classify context to report", () => {

@@ -48,6 +48,7 @@ export function ReportFlow() {
         photo: photo.file,
         photoName: photo.file.name,
         classification: photo.classification,
+        capture: photo.capture,
         lat: pin.position.lat,
         lng: pin.position.lng,
         duration_estimate: details.duration || null,
@@ -102,11 +103,21 @@ export function ReportFlow() {
         Langkah {step} dari 3: {current.label}
       </h2>
 
-      {step === 1 && <PhotoStep accepted={photo} onAccepted={setPhoto} onNext={() => setStep(2)} />}
+      {step === 1 && (
+        <PhotoStep
+          accepted={photo}
+          onAccepted={(p) => {
+            setPhoto(p);
+            setPin(null); // a new photo has a new capture point
+          }}
+          onNext={() => setStep(2)}
+        />
+      )}
       {step === 2 && photo && (
         <LocationStep
           value={pin}
           onChange={setPin}
+          capture={photo.capture}
           damageType={photo.classification.detections[0]?.type ?? "pothole"}
           onBack={() => setStep(1)}
           onNext={() => setStep(3)}

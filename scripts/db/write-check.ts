@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import sharp from "sharp";
 import type { CitizenVerdict, FixConfirmationResult, Report, UpvoteResult } from "@/lib/types";
+import { toCaptureProof } from "@/lib/domain/captureProof";
 import { mockClassify } from "@/lib/mock/classifier";
 import { REGIONS } from "@/lib/mock/geo";
 import * as mock from "@/lib/mock/store";
@@ -154,7 +155,9 @@ const reportFields = (at: { lat: number; lng: number }) =>
 /** POST /reports and the same report in the mock. Null (after a FAIL) when the server refused. */
 async function newReport(label: string, who: string, photoName: string, at: { lat: number; lng: number }) {
   const fields = reportFields(at);
-  const answer = await read(await postReport(post("/reports", who, photoForm(photoName, fields))));
+  // Taken by the in-app camera 5 s ago, right at the pin (lib/domain/captureProof.ts).
+  const capture = { lat: at.lat, lng: at.lng, accuracy: 8, takenAt: Date.now() - 5_000 };
+  const answer = await read(await postReport(post("/reports", who, photoForm(photoName, { ...fields, ...toCaptureProof(capture) }))));
   if (answer.status !== 200) {
     bad(label, brief(answer));
     return null;
@@ -162,7 +165,7 @@ async function newReport(label: string, who: string, photoName: string, at: { la
   const server = answer.body as Report;
   createdIds.add(server.id);
   const mockSide = mock.createReport(
-    { ...fields, photoName, photoUrl: `/mock/${photoName}`, classification: mockClassify(photoName, "report") },
+    { ...fields, photoName, photoUrl: `/mock/${photoName}`, classification: mockClassify(photoName, "report"), capture },
     who,
   );
   same(label, reportView(server), reportView(mockSide), `${server.id}: ${server.damage_type}, ${server.danger_level}, ${server.status}`);
@@ -171,10 +174,16 @@ async function newReport(label: string, who: string, photoName: string, at: { la
 
 type Pair = { server: Report; mock: Report };
 
+/** Capture age and accuracy of an after photo taken `ageMs` ago (lib/domain/captureProof.ts). */
+const fixCapture = (ageMs = 5_000) => ({ capture_accuracy: 8, capture_age_ms: ageMs });
+
 async function confirm(pair: Pair, label: string, who: string, photoName: string, verdict: CitizenVerdict, metres: number) {
   const at = north(pair.server, metres);
   const answer = await read(
-    await postFixConfirmation(post(`/reports/${pair.server.id}/fix-confirmations`, who, photoForm(photoName, { verdict, ...at })), params({ id: pair.server.id })),
+    await postFixConfirmation(
+      post(`/reports/${pair.server.id}/fix-confirmations`, who, photoForm(photoName, { verdict, ...at, ...fixCapture() })),
+      params({ id: pair.server.id }),
+    ),
   );
   const mockSide = mock.submitFixConfirmation(pair.mock.id, who, { photoUrl: `/mock/${photoName}`, photoName, verdict, position: at });
   const server = answer.status === 200 ? (answer.body as FixConfirmationResult) : null;
@@ -217,7 +226,11 @@ async function checks(): Promise<void> {
   answered("SVG photo", await read(await postClassify(post("/classify", reporter, photoForm("lubang.svg", {}, svg, "image/svg+xml")))), 415, "unsupported_photo");
   const { road_authority: _, ...withoutAuthority } = reportFields(center);
   answered("POST /reports without road_authority", await read(await postReport(post("/reports", reporter, photoForm("lubang.jpg", withoutAuthority)))), 400, "invalid_input");
-  answered("POST /reports with a photo that is not a road", await read(await postReport(post("/reports", reporter, photoForm("bukan-jalan.jpg", reportFields(center))))), 422, "not_road");
+  const proof = (at: { lat: number; lng: number }, ageMs = 5_000) => toCaptureProof({ lat: at.lat, lng: at.lng, accuracy: 8, takenAt: Date.now() - ageMs });
+  answered("POST /reports without capture proof", await read(await postReport(post("/reports", reporter, photoForm("lubang.jpg", reportFields(center))))), 400, "invalid_input");
+  answered("POST /reports with a photo taken 2 hours ago", await read(await postReport(post("/reports", reporter, photoForm("lubang.jpg", { ...reportFields(center), ...proof(center, 2 * 3600_000) })))), 422, "capture_too_old");
+  answered("POST /reports pinned 200 m from the photo", await read(await postReport(post("/reports", reporter, photoForm("lubang.jpg", { ...reportFields(center), ...proof(north(center, 200)) })))), 422, "pin_too_far");
+  answered("POST /reports with a photo that is not a road", await read(await postReport(post("/reports", reporter, photoForm("bukan-jalan.jpg", { ...reportFields(center), ...proof(center) })))), 422, "not_road");
   const leftover = await db.select({ id: reports.id }).from(reports).where(eq(reports.deviceHash, hashDeviceId(reporter)));
   check("Refused requests stored nothing", leftover.length === 0 && (await storedPhotos()).length === 0, `${leftover.length} report(s), ${(await storedPhotos()).length} photo(s)`);
 
@@ -279,6 +292,17 @@ async function checks(): Promise<void> {
 
   console.log("\nFix confirmations up to Diperbaiki");
   await confirm(r1, "too far away (120 m)", device("c"), "sudah-diperbaiki.jpg", "repaired", 120);
+  answered(
+    "Fix confirmation with an after photo taken 2 hours ago",
+    await read(
+      await postFixConfirmation(
+        post(`/reports/${r1.server.id}/fix-confirmations`, device("c"), photoForm("sudah-tambal.jpg", { verdict: "repaired", ...north(r1.server, 5), ...fixCapture(2 * 3600_000) })),
+        params({ id: r1.server.id }),
+      ),
+    ),
+    422,
+    "capture_too_old",
+  );
   await confirm(r1, "the photo is not a road", device("c"), "bukan-jalan.jpg", "repaired", 5);
   await confirm(r1, "first citizen says repaired", device("c"), "sudah-tambal.jpg", "repaired", 5);
   await confirm(r1, "the same device again", device("c"), "sudah-tambal.jpg", "repaired", 5);
@@ -316,7 +340,7 @@ async function checks(): Promise<void> {
       [1, 2].map(async () =>
         read(
           await postFixConfirmation(
-            post(`/reports/${r3.server.id}/fix-confirmations`, device("j"), photoForm("sudah-tambal.jpg", { verdict: "repaired", ...at })),
+            post(`/reports/${r3.server.id}/fix-confirmations`, device("j"), photoForm("sudah-tambal.jpg", { verdict: "repaired", ...at, ...fixCapture() })),
             params({ id: r3.server.id }),
           ),
         ),

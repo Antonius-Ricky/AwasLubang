@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { CitizenVerdict, FixConfirmationResult } from "@/lib/types";
+import type { FixConfirmationResult } from "@/lib/types";
+import { checkCaptureFreshness } from "@/lib/domain/captureProof";
 import {
   acceptedFixConfirmation,
   alreadyConfirmed,
@@ -11,7 +12,8 @@ import { classifyPhoto } from "./classify";
 import { getDb } from "./db/client";
 import { isUniqueViolation } from "./db/errors";
 import { fixConfirmations } from "./db/schema";
-import { notFound } from "./http";
+import type { FixConfirmationForm } from "./forms";
+import { HttpError, notFound } from "./http";
 import { processPhoto, type UploadedPhoto } from "./photos";
 import { getReport } from "./reports";
 import { deletePhoto, savePhoto } from "./storage";
@@ -32,10 +34,15 @@ const newConfirmationId = () => `fc-${Date.now().toString(36)}${randomBytes(4).t
 
 export async function submitFixConfirmation(
   id: string,
-  input: { verdict: CitizenVerdict; lat: number; lng: number },
+  input: FixConfirmationForm,
   photo: UploadedPhoto,
   device: string,
 ): Promise<FixConfirmationResult> {
+  // The after photo must come from the in-app camera within the hour (lib/domain/captureProof.ts).
+  const stale = checkCaptureFreshness(input);
+  if (stale) throw new HttpError(422, stale.code, stale.message);
+  const capturedAt = new Date(Date.now() - input.capture_age_ms);
+
   const report = await getReport(id, device);
   if (!report) throw notFound("Laporan tidak ditemukan.");
 
@@ -61,6 +68,8 @@ export async function submitFixConfirmation(
         photoVerdict: judged.photo_verdict,
         lat: input.lat,
         lng: input.lng,
+        capturedAt,
+        captureAccuracyM: Math.round(input.capture_accuracy),
         reviewStatus: judged.needs_human_review ? "pending" : "none",
         classification,
         modelVersion,

@@ -9,6 +9,7 @@ import {
 } from "@/lib/domain/enums";
 import { MAX_DESCRIPTION_CHARS } from "@/lib/domain/limits";
 import type { NewReportInput } from "@/lib/domain/newReport";
+import type { CaptureProof } from "@/lib/domain/captureProof";
 import { HttpError } from "./http";
 import { MAX_UPLOAD_BYTES, photoTooLarge } from "./photos";
 
@@ -47,6 +48,9 @@ const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 const lat = num(-90, 90);
 const lng = num(-180, 180);
 
+const captureAccuracy = num(0, 100_000);
+const captureAge = num(0, Number.MAX_SAFE_INTEGER);
+
 const reportForm = z.object({
   lat,
   lng,
@@ -59,9 +63,15 @@ const reportForm = z.object({
   road_authority: z.enum(ROAD_AUTHORITIES),
   lane_position: z.enum(LANE_POSITIONS).optional(),
   description: z.string().max(MAX_DESCRIPTION_CHARS).optional(),
+  // Capture proof (lib/domain/captureProof.ts): required, the in-app camera always sends it.
+  capture_lat: lat,
+  capture_lng: lng,
+  capture_accuracy: captureAccuracy,
+  capture_age_ms: captureAge,
 });
 
-const fixConfirmationForm = z.object({ verdict: z.enum(CITIZEN_VERDICTS), lat, lng });
+/** A fix confirmation's lat/lng is its capture point; age and accuracy come with it (lib/domain/captureProof.ts). */
+const fixConfirmationForm = z.object({ verdict: z.enum(CITIZEN_VERDICTS), lat, lng, capture_accuracy: captureAccuracy, capture_age_ms: captureAge });
 
 const classifyForm = z.object({ context: z.enum(CLASSIFICATION_CONTEXTS).default("report") });
 
@@ -74,11 +84,15 @@ function parse<S extends z.ZodType>(schema: S, form: FormData, what: string): z.
   throw new HttpError(400, "invalid_input", `${what} tidak valid: ${fields.join(", ")}.`);
 }
 
-/** POST /reports (SubmitReportPayload without photo and classification; lib/api/submit.ts). */
-export const parseReportForm = (form: FormData): NewReportInput => parse(reportForm, form, "Data laporan");
+export type ReportForm = NewReportInput & CaptureProof;
+
+/** POST /reports (SubmitReportPayload without photo and classification, capture as CaptureProof; lib/api/submit.ts). */
+export const parseReportForm = (form: FormData): ReportForm => parse(reportForm, form, "Data laporan");
 
 /** POST /reports/:id/fix-confirmations (lib/api/reports.ts submitFixConfirmation). */
-export const parseFixConfirmationForm = (form: FormData): { verdict: CitizenVerdict; lat: number; lng: number } =>
+export type FixConfirmationForm = { verdict: CitizenVerdict; lat: number; lng: number; capture_accuracy: number; capture_age_ms: number };
+
+export const parseFixConfirmationForm = (form: FormData): FixConfirmationForm =>
   parse(fixConfirmationForm, form, "Data konfirmasi");
 
 /** POST /classify (lib/api/classify.ts). */

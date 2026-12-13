@@ -27,3 +27,12 @@ export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
 /** Longest report description. components/lapor/DetailsStep.tsx caps its textarea at the same length. */
 export const MAX_DESCRIPTION_CHARS = 500;
+
+/** A report photo must be sent within this long after the in-app camera took it (lib/domain/captureProof.ts). */
+export const MAX_CAPTURE_AGE_MS = 60 * 60 * 1000;
+
+/** The in-app camera's shutter stays locked until the GPS fix is at least this accurate. */
+export const MAX_CAPTURE_ACCURACY_M = 100;
+
+/** The report pin may be moved at most this far from where the photo was taken (you stand a few metres from the hole). */
+export const MAX_PIN_FROM_CAPTURE_M = 50;

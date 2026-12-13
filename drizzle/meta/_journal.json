@@ -29,6 +29,13 @@
       "when": 1796876222720,
       "tag": "0003_staff_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797155108691,
+      "tag": "0004_capture_proof",
+      "breakpoints": true
     }
   ]
 }
