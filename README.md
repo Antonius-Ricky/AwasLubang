@@ -19,6 +19,74 @@ AwasLubang adalah aplikasi web tempat warga melaporkan jalan rusak dengan foto d
 | **Metodologi** (`/metodologi`) | Cara setiap angka dan status dihitung |
 | **Dasbor staf** (`/dasbor`) | Moderator meninjau laporan, petugas menandai perbaikan. Butuh login dan database |
 
+## Lihat fiturnya
+
+Semua gambar memakai **data contoh**. Foto jalan di dalamnya adalah ilustrasi, dan hasil analisis pada alur lapor berasal dari classifier tiruan.
+
+### Beranda
+
+<img src="docs/screenshots/beranda.jpg" alt="Halaman beranda AwasLubang" width="800">
+
+### Melaporkan kerusakan, tanpa login
+
+Foto diambil langsung dengan kamera di aplikasi, dengan waktu dan lokasi GPS tercatat otomatis. Setelah dianalisis, pin di peta hanya bisa digeser sedikit dari titik foto.
+
+| 1. Kamera dengan stempel waktu dan GPS | 2. Hasil analisis foto | 3. Lokasi terkunci ke titik foto |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/lapor-1-kamera.jpg" alt="Kamera di dalam aplikasi" width="260"> | <img src="docs/screenshots/lapor-2-hasil-analisis.jpg" alt="Hasil deteksi lubang" width="260"> | <img src="docs/screenshots/lapor-3-lokasi.jpg" alt="Pin lokasi di peta" width="260"> |
+
+### Peta laporan
+
+Semua laporan di peta, bisa disaring menurut tingkat bahaya, jenis kerusakan, dan status.
+
+<img src="docs/screenshots/peta.jpg" alt="Peta laporan jalan rusak di Jakarta dengan panel filter" width="800">
+
+### Detail laporan
+
+Penghitung hari menunjukkan sudah berapa lama kerusakan dibiarkan. Warga lain bisa menekan "Saya juga kena" untuk menaikkan prioritas.
+
+<img src="docs/screenshots/detail-laporan.jpg" alt="Detail laporan dengan penghitung hari dan tombol dukungan" width="800">
+
+### Konfirmasi perbaikan oleh warga
+
+Status "Diperbaiki" butuh dua warga berbeda yang memotret di lokasi. Laporan yang sudah diperbaiki menampilkan foto sebelum dan sesudah.
+
+| Formulir konfirmasi | Sebelum dan sesudah |
+|:---:|:---:|
+| <img src="docs/screenshots/konfirmasi-perbaikan.jpg" alt="Formulir konfirmasi perbaikan" width="260"> | <img src="docs/screenshots/sebelum-sesudah.jpg" alt="Penggeser foto sebelum dan sesudah" width="520"> |
+
+### Cek rute (Jakarta)
+
+Pilih asal, tujuan, dan kendaraan, lalu bandingkan lubang di tiap alternatif rute.
+
+<img src="docs/screenshots/cek-rute.jpg" alt="Formulir cek rute dengan tiga alternatif di peta" width="800">
+
+<img src="docs/screenshots/cek-rute-hasil.jpg" alt="Perbandingan skor kenyamanan tiga rute" width="800">
+
+**Mode peringatan** (simulasi) memperlihatkan peringatan yang muncul di sepanjang rute.
+
+<img src="docs/screenshots/mode-peringatan.jpg" alt="Simulasi mode peringatan" width="800">
+
+### Peringkat dan statistik daerah
+
+<img src="docs/screenshots/daerah-peringkat.jpg" alt="Peringkat kabupaten dan kota" width="800">
+
+<img src="docs/screenshots/daerah-detail.jpg" alt="Statistik Kota Jakarta Selatan" width="800">
+
+### Metodologi yang terbuka
+
+<img src="docs/screenshots/metodologi.jpg" alt="Halaman metodologi dan disclaimer" width="800">
+
+### Untuk staf
+
+Moderator meninjau laporan, admin mengundang staf, dan petugas dinas menandai perbaikan di wilayah tugasnya.
+
+<img src="docs/screenshots/staf-masuk.jpg" alt="Halaman masuk staf" width="800">
+
+<img src="docs/screenshots/staf-antrean.jpg" alt="Antrean review di dasbor staf" width="800">
+
+<img src="docs/screenshots/staf-kelola.jpg" alt="Undang staf dengan peran admin, moderator, atau petugas dinas" width="800">
+
 ## Prinsip
 
 - **Warga tetap anonim.** Tidak ada akun warga. Perangkat hanya dikenali lewat penanda acak, yang di server disimpan dalam bentuk hash.
