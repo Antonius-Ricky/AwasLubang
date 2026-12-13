@@ -12,7 +12,6 @@ public/vendor/
 npm-debug.log*
 # local session handoff notes
 HANDOFF-*.md
-AGENTS.md
 # datasets / ML artefacts (large, never commit)
 RDD2022/
 ml/data/
