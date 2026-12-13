@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import type { DamageType, Region, Report } from "@/lib/types";
-import { USE_MOCK } from "@/lib/config";
+import type { CaptureFix, DamageType, Region, Report } from "@/lib/types";
 import { findDuplicateReports, DUPLICATE_RADIUS_M } from "@/lib/api/reports";
+import { MAX_PIN_FROM_CAPTURE_M, PIN_TOO_FAR_MESSAGE, pinDistanceFromCaptureM } from "@/lib/domain/captureProof";
 import { resolveRegion } from "@/lib/api/regions";
 import { LazyPinPicker, type LatLng, type PinPickerHandle } from "@/components/map/LazyPinPicker";
 import { ReportCard } from "@/components/report/ReportCard";
@@ -12,26 +12,26 @@ import { useSupportStore } from "@/lib/state/supportStore";
 
 export type PlacedPin = { position: LatLng; accuracy: number | null; region: Region | null };
 
-const DEFAULT_CENTER = { lat: -6.2, lng: 106.83 }; // Jakarta until we know better
-// Dev-only shortcut to test the duplicate check: the seeded "oldest open pothole" in Bandung.
-const DEMO_DUPLICATE = { lat: -6.90808, lng: 107.6105 };
-
-type GeoState = { kind: "idle" } | { kind: "locating" } | { kind: "error"; message: string };
-
+/**
+ * The pin starts where the in-app camera took the photo and may be moved at
+ * most MAX_PIN_FROM_CAPTURE_M from there (lib/domain/captureProof.ts), onto
+ * the hole itself. The server enforces the same limit.
+ */
 export function LocationStep({
   value,
   onChange,
+  capture,
   damageType,
   onBack,
   onNext,
 }: {
   value: PlacedPin | null;
   onChange: (v: PlacedPin) => void;
+  capture: CaptureFix;
   damageType: DamageType;
   onBack: () => void;
   onNext: () => void;
 }) {
-  const [geo, setGeo] = useState<GeoState>({ kind: "idle" });
   const [regionLoading, setRegionLoading] = useState(false);
   const [dupes, setDupes] = useState<Report[] | null>(null);
   const [dupeLoading, setDupeLoading] = useState(false);
@@ -40,10 +40,20 @@ export function LocationStep({
   const supports = useSupportStore((s) => s.entries);
 
   const pos = value?.position ?? null;
+  const capturePoint = { lat: capture.lat, lng: capture.lng };
+  const captureAccuracy = Math.round(capture.accuracy);
+  const fromCaptureM = pos ? Math.round(pinDistanceFromCaptureM({ capture_lat: capture.lat, capture_lng: capture.lng }, pos)) : 0;
+  const tooFar = fromCaptureM > MAX_PIN_FROM_CAPTURE_M;
 
   function setPosition(p: LatLng, accuracy: number | null = null) {
     onChange({ position: p, accuracy, region: value?.region ?? null });
   }
+
+  // First visit: put the pin where the photo was taken.
+  useEffect(() => {
+    if (!value) setPosition(capturePoint, captureAccuracy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Region + duplicate lookup after the pin settles.
   const key = pos ? `${pos.lat.toFixed(6)},${pos.lng.toFixed(6)}` : "";
@@ -75,29 +85,6 @@ export function LocationStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, damageType]);
 
-  function locate() {
-    if (!("geolocation" in navigator)) {
-      setGeo({ kind: "error", message: "Browser ini tidak mendukung lokasi. Klik peta untuk menaruh pin." });
-      return;
-    }
-    setGeo({ kind: "locating" });
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setGeo({ kind: "idle" });
-        setPosition({ lat: p.coords.latitude, lng: p.coords.longitude }, Math.round(p.coords.accuracy));
-      },
-      (err) => {
-        const message =
-          err.code === err.PERMISSION_DENIED
-            ? "Izin lokasi ditolak. Tidak apa-apa: klik peta atau geser pin ke titik kerusakan."
-            : err.code === err.TIMEOUT
-              ? "Lokasi terlalu lama didapat. Coba lagi di tempat terbuka, atau taruh pin manual."
-              : "Lokasi tidak bisa didapat. Taruh pin manual di peta.";
-        setGeo({ kind: "error", message });
-      },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
-    );
-  }
 
   const supportedExisting = dupes?.find((d) => supports[d.id]?.active ?? d.upvoted_by_me);
   const blockingDupes = Boolean(dupes?.length) && !ignoreDupes;
@@ -107,15 +94,14 @@ export function LocationStep({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={locate}
-          disabled={geo.kind === "locating"}
-          className="inline-flex h-11 items-center gap-2 rounded-sign bg-signal px-4 font-display font-bold uppercase text-asphalt hover:bg-ivory disabled:opacity-60"
+          onClick={() => setPosition(capturePoint, captureAccuracy)}
+          className="inline-flex h-11 items-center gap-2 rounded-sign bg-signal px-4 font-display font-bold uppercase text-asphalt hover:bg-ivory"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="8" cy="8" r="3" fill="currentColor" />
             <path d="M8 0v3M8 13v3M0 8h3M13 8h3" stroke="currentColor" strokeWidth="2" />
           </svg>
-          {geo.kind === "locating" ? "Mencari lokasi…" : "Gunakan lokasi saya"}
+          Kembali ke titik foto
         </button>
         <button
           type="button"
@@ -124,27 +110,23 @@ export function LocationStep({
         >
           Taruh pin di tengah peta
         </button>
-        {USE_MOCK && (
-          <button
-            type="button"
-            onClick={() => setPosition(DEMO_DUPLICATE)}
-            className="h-11 rounded-sign border-2 border-dashed border-muted px-3 font-mono text-xs uppercase text-muted hover:text-ivory"
-            title="Panel dev: menaruh pin di dekat laporan lubang yang sudah ada"
-          >
-            Dev: lokasi contoh duplikat
-          </button>
-        )}
       </div>
 
-      <p aria-live="polite" className="text-sm text-ivory empty:hidden">
-        {geo.kind === "error" ? geo.message : geo.kind === "locating" ? "Mencari lokasimu…" : ""}
+      <p className="text-sm text-muted">
+        Lokasi terkunci ke titik foto diambil (GPS ±{captureAccuracy} m). Geser pin tepat ke lubangnya, paling jauh {MAX_PIN_FROM_CAPTURE_M} m.
       </p>
+
+      {tooFar && (
+        <p role="alert" className="rounded-sign border-2 border-signal p-3 text-sm text-ivory">
+          {PIN_TOO_FAR_MESSAGE} Pin sekarang {fromCaptureM} m dari titik foto. Tekan &quot;Kembali ke titik foto&quot;, atau foto ulang di lokasi lubangnya.
+        </p>
+      )}
 
       <div className="h-72 overflow-hidden rounded-sign border border-line sm:h-96">
         <LazyPinPicker
           value={pos}
           onChange={(p) => setPosition(p)}
-          fallbackCenter={DEFAULT_CENTER}
+          fallbackCenter={capturePoint}
           accuracyM={value?.accuracy}
           handleRef={pickerRef}
           label="Peta lokasi kerusakan. Klik peta atau geser pin. Pengguna keyboard: geser peta dengan tombol panah lalu pilih Taruh pin di tengah peta."
@@ -153,7 +135,7 @@ export function LocationStep({
 
       <div aria-live="polite" className="rounded-sign border border-line bg-surface p-3 text-sm">
         {!pos ? (
-          <p className="text-muted">Belum ada pin. Gunakan lokasimu, atau klik peta di titik kerusakan.</p>
+          <p className="text-muted">Belum ada pin. Tekan &quot;Kembali ke titik foto&quot;.</p>
         ) : (
           <dl className="grid gap-2 sm:grid-cols-2">
             <div>
@@ -218,7 +200,7 @@ export function LocationStep({
         <button
           type="button"
           onClick={onNext}
-          disabled={!pos || regionLoading || dupeLoading || blockingDupes}
+          disabled={!pos || tooFar || regionLoading || dupeLoading || blockingDupes}
           className="h-12 rounded-sign bg-signal px-5 font-display text-lg font-bold uppercase text-asphalt hover:bg-ivory disabled:cursor-not-allowed disabled:opacity-40"
         >
           Lanjut: detail

@@ -205,6 +205,8 @@ export function createReport(payload: Omit<SubmitReportPayload, "photo"> & { pho
     region_id: nearestRegionId(payload.lat, payload.lng),
     description: f.description,
     needs_human_review: f.needs_human_review,
+    captured_at: new Date(Math.min(payload.capture.takenAt, Date.now())).toISOString(),
+    capture_accuracy_m: Math.round(payload.capture.accuracy),
   };
   save(m, true);
   return toReport(m, deviceId);
