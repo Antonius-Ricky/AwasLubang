@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import type { Report } from "@/lib/types";
 import { NOT_ROAD_MESSAGE } from "@/lib/domain/classification";
-import { newReportFields, type NewReportInput } from "@/lib/domain/newReport";
+import { checkCaptureProof } from "@/lib/domain/captureProof";
+import { newReportFields } from "@/lib/domain/newReport";
 import { classifyPhoto } from "./classify";
 import { getDb } from "./db/client";
 import { reports, upvotes } from "./db/schema";
+import type { ReportForm } from "./forms";
 import { HttpError } from "./http";
 import { processPhoto, type UploadedPhoto } from "./photos";
 import { lookupRegion } from "./regions";
@@ -14,8 +16,11 @@ import { deletePhoto, savePhoto } from "./storage";
 /**
  * POST /reports: a citizen's new report (docs/backend-plan.md, section 5).
  *
- * The photo is classified again here (the browser's result is not trusted),
- * then filed under the region it lies in. Type, severity, danger and defaults
+ * The capture proof is checked first (lib/domain/captureProof.ts: taken by
+ * the in-app camera within the last hour, pin near where it was taken), then
+ * the photo is classified again here (the browser's result is not trusted)
+ * and filed under the region it lies in. The capture time is computed from the
+ * server's clock and the age the browser sent, never from the phone's clock. Type, severity, danger and defaults
  * come from lib/domain/newReport.ts, like the mock. A new report starts as
  * pending_verification, and the reporter counts as its first "Saya juga kena".
  * Rate limiting happens in the route, before any of this.
@@ -24,7 +29,11 @@ import { deletePhoto, savePhoto } from "./storage";
 /** Like the mock's "AL-<time>" ids, with a random tail so two reports in one millisecond do not collide. */
 const newReportId = () => `AL-${Date.now().toString(36).toUpperCase()}${randomBytes(3).toString("hex").toUpperCase()}`;
 
-export async function submitReport(input: NewReportInput, photo: UploadedPhoto, device: string): Promise<Report> {
+export async function submitReport(input: ReportForm, photo: UploadedPhoto, device: string): Promise<Report> {
+  const problem = checkCaptureProof(input, input);
+  if (problem) throw new HttpError(422, problem.code, problem.message);
+  const capturedAt = new Date(Date.now() - input.capture_age_ms);
+
   const jpeg = await processPhoto(photo.bytes);
   const { result: classification, modelVersion } = await classifyPhoto({ jpeg, name: photo.name }, "report");
   if (!classification.is_road) {
@@ -62,6 +71,10 @@ export async function submitReport(input: NewReportInput, photo: UploadedPhoto, 
         classification,
         modelVersion,
         deviceHash: device,
+        capturedAt,
+        captureLat: input.capture_lat,
+        captureLng: input.capture_lng,
+        captureAccuracyM: Math.round(input.capture_accuracy),
       });
       await tx.insert(upvotes).values({ reportId: id, deviceHash: device });
     });

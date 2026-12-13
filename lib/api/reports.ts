@@ -10,6 +10,7 @@ import type {
 import { USE_MOCK } from "@/lib/config";
 import { getDeviceId } from "@/lib/device";
 import { DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
+import { checkCaptureFreshness, toCaptureProof } from "@/lib/domain/captureProof";
 import { ApiError, apiFetch, mockLatency, toQuery } from "./client";
 import * as mock from "@/lib/mock/store";
 import { blobToDataUrl } from "@/lib/mock/files";
@@ -62,14 +63,20 @@ export async function findDuplicateReports(lat: number, lng: number, type: Damag
 }
 
 export async function submitFixConfirmation(id: string, payload: FixConfirmationPayload): Promise<FixConfirmationResult> {
+  // Same check as the server: the after photo was taken within the hour, with a usable GPS fix.
+  const proof = toCaptureProof(payload.capture);
+  const stale = checkCaptureFreshness(proof);
+  if (stale) throw new ApiError(stale.message, stale.code, 422);
   if (!USE_MOCK) {
-    // POST /reports/:id/fix-confirmations (multipart: photo, verdict, lat, lng). The server classifies the photo
-    // again and re-checks the 30 m radius; refusals come back as { ok: false } like the mock's.
+    // POST /reports/:id/fix-confirmations (multipart: photo, verdict, lat, lng, capture_accuracy, capture_age_ms).
+    // The server classifies the photo again and re-checks the 30 m radius; refusals come back as { ok: false } like the mock's.
     const form = new FormData();
     form.set("photo", payload.photo, payload.photoName);
     form.set("verdict", payload.verdict);
     form.set("lat", String(payload.position.lat));
     form.set("lng", String(payload.position.lng));
+    form.set("capture_accuracy", String(proof.capture_accuracy));
+    form.set("capture_age_ms", String(proof.capture_age_ms));
     return apiFetch<FixConfirmationResult>(`/reports/${encodeURIComponent(id)}/fix-confirmations`, { method: "POST", body: form });
   }
   await mockLatency(600, 1200);

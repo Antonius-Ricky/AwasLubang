@@ -117,6 +117,10 @@ export type Report = {
   province_id: string;
   /** Counted citizen confirmations (first per device, excluding those pending review). */
   repair_progress: RepairProgress;
+  /** When the in-app camera took the photo (server time). Absent for reports made before capture proof existed. */
+  captured_at?: string;
+  /** GPS accuracy (metres) at the shutter. */
+  capture_accuracy_m?: number;
 };
 
 export type RepairProgress = {
@@ -155,7 +159,10 @@ export type FixConfirmationPayload = {
   photo: Blob;
   photoName: string;
   verdict: CitizenVerdict;
+  /** Where the citizen stands: the capture point of the photo (capture.lat/lng). */
   position: { lat: number; lng: number };
+  /** Where and when the in-app camera took the after photo (lib/domain/captureProof.ts). */
+  capture: CaptureFix;
 };
 
 export type FixConfirmationResult =
@@ -187,6 +194,18 @@ export type SubmitReportPayload = {
   road_authority: RoadAuthority;
   lane_position?: LanePosition;
   description?: string;
+  /** Where and when the in-app camera took the photo (lib/domain/captureProof.ts). */
+  capture: CaptureFix;
+};
+
+/** The GPS fix at the moment the in-app camera took a report photo. */
+export type CaptureFix = {
+  lat: number;
+  lng: number;
+  /** GPS accuracy in metres (radius). */
+  accuracy: number;
+  /** Date.now() at the shutter. Only used to compute an age: the server never trusts the phone's clock. */
+  takenAt: number;
 };
 
 /* ------------------------------------------------------------------

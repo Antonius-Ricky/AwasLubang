@@ -51,7 +51,7 @@ describe("newReportFields", () => {
   });
 
   it("is what the mock store files as a new report", () => {
-    const payload = { ...input({ causes_accidents: true, description: " retak " }), photoName: "x.jpg", photoUrl: "/mock/x.svg", classification: classified([crack]) };
+    const payload = { ...input({ causes_accidents: true, description: " retak " }), photoName: "x.jpg", photoUrl: "/mock/x.svg", classification: classified([crack]), capture: { lat: -6.90808, lng: 107.6105, accuracy: 8, takenAt: Date.now() } };
     const report = createReport(payload, "device-new-report-test");
     const f = newReportFields(payload, payload.classification);
     expect(report).toMatchObject({

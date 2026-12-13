@@ -126,6 +126,15 @@ export const reports = pgTable(
     /** A moderator hid the whole report. */
     hiddenAt: ts("hidden_at"),
     hiddenReason: text("hidden_reason", { enum: HIDE_REASONS }),
+    /**
+     * Capture proof (lib/domain/captureProof.ts): when and where the in-app
+     * camera took the photo. Server time (receive time minus the age the
+     * browser sent). Null for seed reports and reports made before it existed.
+     */
+    capturedAt: ts("captured_at"),
+    captureLat: doublePrecision("capture_lat"),
+    captureLng: doublePrecision("capture_lng"),
+    captureAccuracyM: integer("capture_accuracy_m"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
@@ -171,9 +180,12 @@ export const fixConfirmations = pgTable(
     verdict: text("verdict", { enum: CITIZEN_VERDICTS }).notNull(),
     /** What the classifier saw in the after photo. */
     photoVerdict: text("photo_verdict", { enum: REPAIR_VERDICTS }).notNull(),
-    /** Where the citizen stood (checked against FIX_CONFIRM_RADIUS_M). Null for seed rows. */
+    /** Where the citizen stood: the capture point of the after photo (checked against FIX_CONFIRM_RADIUS_M). Null for seed rows. */
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
+    /** When the in-app camera took the after photo (server time), and its GPS accuracy (lib/domain/captureProof.ts). */
+    capturedAt: ts("captured_at"),
+    captureAccuracyM: integer("capture_accuracy_m"),
     /** none = counts; pending = waits for a moderator; accepted = counts; rejected = ignored. */
     reviewStatus: text("review_status", { enum: REVIEW_STATUSES }).notNull().default("none"),
     /** The moderator who accepted or rejected it, and when. */
