@@ -1,4 +1,4 @@
-import type { Place, Province, Region } from "@/lib/types";
+import type { Province, Region } from "@/lib/types";
 
 /** All 38 provinces (for the leaderboard dropdown). */
 export const PROVINCES: Province[] = [
@@ -93,21 +93,8 @@ export const REGIONS: Region[] = REGION_SEEDS.map((r) => ({
   center: { lat: r.lat, lng: r.lng },
 }));
 
-/** Preset places for the route-checker autocomplete (no geocoder yet). */
-export const PLACES: Place[] = [
-  { id: "monas", name: "Monas", city: "Jakarta", lat: -6.1754, lng: 106.8272 },
-  { id: "bundaran-hi", name: "Bundaran HI", city: "Jakarta", lat: -6.1951, lng: 106.8231 },
-  { id: "blok-m", name: "Blok M", city: "Jakarta", lat: -6.2443, lng: 106.7982 },
-  { id: "kota-tua", name: "Kota Tua", city: "Jakarta", lat: -6.1352, lng: 106.8133 },
-  { id: "manggarai", name: "Stasiun Manggarai", city: "Jakarta", lat: -6.2099, lng: 106.8502 },
-  { id: "cawang", name: "Cawang", city: "Jakarta", lat: -6.2425, lng: 106.873 },
-  { id: "gedung-sate", name: "Gedung Sate", city: "Bandung", lat: -6.9025, lng: 107.6188 },
-  { id: "alun-alun-bandung", name: "Alun-alun Bandung", city: "Bandung", lat: -6.9218, lng: 107.607 },
-  { id: "itb", name: "Kampus ITB", city: "Bandung", lat: -6.8915, lng: 107.6107 },
-  { id: "stasiun-bandung", name: "Stasiun Bandung", city: "Bandung", lat: -6.9147, lng: 107.6022 },
-  { id: "leuwipanjang", name: "Terminal Leuwipanjang", city: "Bandung", lat: -6.9464, lng: 107.5937 },
-  { id: "cicaheum", name: "Terminal Cicaheum", city: "Bandung", lat: -6.9025, lng: 107.656 },
-];
+/** Preset places of the route checker; they live in lib/domain (GET /places returns them too). */
+export { PLACES } from "@/lib/domain/places";
 
 export const ROAD_NAMES: Record<string, string[]> = {
   "dki-jakarta": ["Jl. Gunung Sahari", "Jl. Daan Mogot", "Jl. Pramuka", "Jl. Raya Bekasi", "Jl. Fatmawati", "Jl. Pluit Raya", "Jl. Matraman Raya", "Jl. Casablanca"],

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LeaderboardQuery, ReportFilters } from "@/lib/types";
 import { toQuery } from "@/lib/api/client";
 import { HttpError } from "./http";
-import { isReportId, isSlug, parseLeaderboardQuery, parseNearby, parseReportFilters } from "./params";
+import { isReportId, isSlug, parseLeaderboardQuery, parseNearby, parsePlaceQuery, parseReportFilters } from "./params";
 
 // The server must read exactly what lib/api writes with toQuery().
 const query = (params: Record<string, unknown>) => new URLSearchParams(toQuery(params));
@@ -81,5 +81,21 @@ describe("path ids", () => {
     expect(isReportId("../etc")).toBe(false);
     expect(isSlug("kota-bandung")).toBe(true);
     expect(isSlug("Kota Bandung")).toBe(false);
+  });
+});
+
+describe("parsePlaceQuery", () => {
+  it("reads the search text and the point to search near, and treats an empty text as no search", () => {
+    expect(parsePlaceQuery(query({ q: "stasiun gambir" }))).toEqual({ q: "stasiun gambir", near: null });
+    expect(parsePlaceQuery(query({ q: "monas", lat: -6.2, lng: 106.8 }))).toEqual({ q: "monas", near: { lat: -6.2, lng: 106.8 } });
+    expect(parsePlaceQuery(query({}))).toEqual({ near: null });
+    expect(parsePlaceQuery(query({ q: "   " }))).toEqual({ near: null });
+  });
+
+  it("refuses a search text longer than 100 characters, and a point without both coordinates", () => {
+    for (const params of [{ q: "a".repeat(101) }, { q: "monas", lat: -6.2 }, { q: "monas", lng: 106.8 }, { q: "monas", lat: -95, lng: 106.8 }]) {
+      const e = invalid(() => parsePlaceQuery(query(params)));
+      expect([e.status, e.code]).toEqual([400, "invalid_query"]);
+    }
   });
 });

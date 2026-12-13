@@ -70,6 +70,10 @@ Semua perintah dijalankan dari folder repo.
 | `npm run db:check` | Cek kesehatan database (hanya membaca) |
 | `npm run db:write-check` | Menguji API tulis (laporan, dukungan, konfirmasi, rate limit) di database lokal, lalu menghapus lagi data ujinya. Hanya mau jalan kalau `DATABASE_URL` menunjuk ke localhost |
 | `npm run db:staff-check` | Menguji login dan dasbor staf (undangan, peran, antrean review, klaim petugas, log audit) di database lokal, lalu menghapus lagi akun dan data ujinya. Hanya mau jalan kalau `DATABASE_URL` menunjuk ke localhost |
+| `npm run db:route-check` | Menguji cek rute dengan OSRM sungguhan (hanya membaca). Butuh `ROUTING_URL` (lihat "Cek rute dengan OSRM") |
+| `npm run osrm:prepare` | Mengunduh data OSM DKI Jakarta dan membangun graf OSRM. Cukup sekali; tambahkan `-- --fresh` untuk data yang lebih baru |
+| `npm run osrm:up` | Menyalakan server rute OSRM (mobil di port 5000, sepeda di port 5001) |
+| `npm run osrm:down` | Mematikan server rute OSRM |
 | `npm run db:reset` | **Menghapus semua data** lalu mengisi ulang dari mock. Tabel rate limit dan log audit ikut dikosongkan, dan foto unggahan di folder foto lokal ikut dihapus. Akun staf tetap ada. Seperti `db:seed`, hanya mau jalan kalau `DATABASE_URL` menunjuk ke localhost |
 | `npm run staff:create-admin -- --email <email>` | Mencetak link undangan admin (berlaku 72 jam). Dipakai untuk admin pertama |
 | `npm run staff:reset-link -- --email <email>` | Mencetak link reset password (berlaku 24 jam), misalnya kalau satu-satunya admin lupa password |
@@ -84,7 +88,7 @@ Secara default UI memakai mock (`NEXT_PUBLIC_USE_MOCK=true`). Untuk memakai data
 2. Di `.env.local`, ubah `NEXT_PUBLIC_USE_MOCK` menjadi `false`.
 3. Jalankan ulang `npm run dev`. Nilai `NEXT_PUBLIC_*` dibaca saat server dev atau build dimulai, jadi perubahan tidak terbaca sebelum di-restart.
 
-Yang sudah jalan: semua halaman baca (beranda, peta, daerah, detail laporan, gambar OG), kirim laporan, "Saya juga kena", konfirmasi perbaikan, serta login dan dasbor staf. Yang belum: cek rute (Fase 5). Halamannya tetap tampil dengan pesan "belum tersedia". Daftar endpoint dan format error ada di [`backend-notes.md`](backend-notes.md).
+Yang sudah jalan: semua halaman baca (beranda, peta, daerah, detail laporan, gambar OG), kirim laporan, "Saya juga kena", konfirmasi perbaikan, login dan dasbor staf, serta cek rute. Sampai OSRM dipasang, cek rute memakai garis rute tiruan (lihat "Cek rute dengan OSRM" di bawah). Daftar endpoint dan format error ada di [`backend-notes.md`](backend-notes.md).
 
 ### Foto dan klasifikasi
 
@@ -124,6 +128,49 @@ Yang bisa dicoba:
 
 Akun staf tidak ikut terhapus oleh `npm run db:reset`. Untuk menghapus akun uji lokal, jalankan `docker compose exec db psql -U awaslubang -d awaslubang -c "DELETE FROM audit_log; DELETE FROM auth_tokens; DELETE FROM users"`. Perintah ini menghapus semua akun staf, sesi, wilayah tugas, dan log audit di database lokal. Kalau ada laporan yang pernah diklaim petugas atau konfirmasi yang pernah ditinjau moderator, jalankan `npm run db:reset` lebih dulu, karena baris itu masih merujuk akun staf.
 
+### Cek rute dengan OSRM
+
+Tanpa `ROUTING_URL`, server development memakai garis rute tiruan, sama seperti mode mock. Untuk jalan sungguhan, pakai OSRM dengan data DKI Jakarta (sekitar 76 MB). Data Pulau Jawa sengaja tidak dipakai di lokal karena jauh lebih berat. Cakupan data untuk produksi diputuskan di Fase 6.
+
+1. Pastikan Docker Desktop sedang berjalan.
+2. Siapkan data (cukup sekali):
+
+   ```bash
+   npm run osrm:prepare
+   ```
+
+   Script ini mengunduh `jakarta.osm.pbf` dari download.openstreetmap.fr (sekitar 76 MB) ke `.data/osrm/` dan memeriksa MD5-nya. Lalu script membangun graf mobil (dipakai mobil dan motor) di `.data/osrm/car/` dan graf sepeda di `.data/osrm/bicycle/` lewat Docker. Pertama kali, Docker juga mengunduh image `ghcr.io/project-osrm/osrm-backend:v26.11.0-debian` (sekitar 122 MB). Kalau koneksi putus, unduhan dilanjutkan sendiri. Kalau script tetap berhenti, jalankan lagi perintah yang sama: unduhan dilanjutkan dari bagian yang sudah ada, dan file data yang sudah lengkap dipakai ulang. Server itu bisa lambat: saat dicoba, unduhannya makan waktu lebih dari satu jam. Membangun kedua graf kurang dari satu menit.
+
+3. Nyalakan server rute:
+
+   ```bash
+   npm run osrm:up
+   ```
+
+   Graf mobil ada di `localhost:5000`, graf sepeda di `localhost:5001`. Keduanya tidak ikut menyala dengan `npm run db:up`.
+4. Tambahkan dua baris ini di `.env.local`, lalu jalankan ulang `npm run dev`:
+
+   ```bash
+   ROUTING_URL=http://localhost:5000
+   ROUTING_BICYCLE_URL=http://localhost:5001
+   ```
+
+5. Cek hasilnya:
+
+   ```bash
+   npm run db:route-check
+   ```
+
+   Script ini mengecek rute antar preset Jakarta dengan ketiga kendaraan, memastikan rute motor tidak lewat jalan tol, dan memastikan titik di Bandung dan Depok dijawab "di luar peta". Script hanya membaca database.
+
+Data ini hanya mencakup DKI Jakarta, jadi rute di Bandung, atau dengan titik di luar Jakarta, dijawab `422 outside_coverage`. Server rute dimatikan dengan `npm run osrm:down`. Untuk memperbarui data, jalankan `npm run osrm:down`, lalu `npm run osrm:prepare -- --fresh`, lalu `npm run osrm:up`.
+
+Tanpa `ROUTING_BICYCLE_URL`, sepeda memakai graf mobil tanpa jalan tol, dan waktu tempuhnya dihitung dari kecepatan 15 km/jam.
+
+### Pencarian tempat
+
+`GET /api/places?q=` memakai geocoder Photon di `GEOCODER_URL`. Tanpa variabel ini, development hanya mencari di 12 preset tempat, sedangkan produksi menolak (`503 geocoder_unavailable`). Untuk mencoba dengan data sungguhan, isi `GEOCODER_URL=https://photon.komoot.io` di `.env.local`. Itu layanan publik komoot dengan batas pemakaian wajar, jadi pakai sesekali saja. Di produksi, Photon dipasang sendiri di VPS yang sama dengan OSRM. UI belum memakai pencarian ini (lihat catatan Fase 5 di [`backend-notes.md`](backend-notes.md)).
+
 ## Mengubah skema
 
 1. Ubah `lib/server/db/schema.ts`.
@@ -141,20 +188,22 @@ Jangan pakai `drizzle-kit push`: perintah itu membandingkan dengan database lang
 | Folder | Isi |
 |---|---|
 | `app/api/` | Route handler (endpoint HTTP). Isinya tipis: membaca parameter, memanggil `lib/server`, mengirim JSON |
-| `lib/server/` | Kode khusus server: query baca (`reports.ts`, `regions.ts`, `stats.ts`), penulisan (`submitReport.ts`, `upvotes.ts`, `fixConfirmations.ts`), foto (`photos.ts`, `storage.ts`), klasifikasi (`classify.ts`), rate limit (`rateLimit.ts`), validasi parameter, form, dan JSON (`params.ts`, `forms.ts`, `json.ts`), format response dan error (`http.ts`), hash device id. Login staf: sesi dan cookie (`sessions.ts`), password (`passwords.ts`), token (`tokens.ts`), login, undangan, dan reset (`authFlows.ts`), kelola akun (`staffAccounts.ts`, `staffUsers.ts`), batas login (`loginLimit.ts`), cek asal request (`origin.ts`). Kerja staf: antrean review (`moderation.ts`), klaim petugas (`agency.ts`), log audit (`audit.ts`). Tidak boleh diimpor kode browser |
+| `lib/server/` | Kode khusus server: query baca (`reports.ts`, `regions.ts`, `stats.ts`), penulisan (`submitReport.ts`, `upvotes.ts`, `fixConfirmations.ts`), foto (`photos.ts`, `storage.ts`), klasifikasi (`classify.ts`), rate limit (`rateLimit.ts`), validasi parameter, form, dan JSON (`params.ts`, `forms.ts`, `json.ts`), format response dan error (`http.ts`), hash device id. Login staf: sesi dan cookie (`sessions.ts`), password (`passwords.ts`), token (`tokens.ts`), login, undangan, dan reset (`authFlows.ts`), kelola akun (`staffAccounts.ts`, `staffUsers.ts`), batas login (`loginLimit.ts`), cek asal request (`origin.ts`). Kerja staf: antrean review (`moderation.ts`), klaim petugas (`agency.ts`), log audit (`audit.ts`). Cek rute (`checkRoute.ts`, dengan OSRM di `routing.ts`) dan pencarian tempat (`geocoder.ts`, Photon). Tidak boleh diimpor kode browser |
 | `lib/server/db/` | Skema Drizzle, koneksi (`getDb()`), mapper baris database ke tipe domain |
-| `lib/domain/` | Aturan bersama browser dan server: status perbaikan, laporan baru (`newReport.ts`), konfirmasi perbaikan (`fixConfirmation.ts`), filter dan urutan laporan (`reportQuery.ts`), statistik, leaderboard, skor rute, daftar enum (`enums.ts`), batas jarak dan ukuran (`limits.ts`) |
+| `lib/domain/` | Aturan bersama browser dan server: status perbaikan, laporan baru (`newReport.ts`), konfirmasi perbaikan (`fixConfirmation.ts`), filter dan urutan laporan (`reportQuery.ts`), statistik, leaderboard, skor rute, cek rute (`routeCheck.ts`), preset tempat (`places.ts`), daftar enum (`enums.ts`), batas jarak dan ukuran (`limits.ts`) |
 | `drizzle/` | File migrasi SQL (di-commit) |
-| `scripts/db/` | Seed, reset, check (termasuk perbandingan API dengan mock di `api-parity.ts`), uji API tulis (`write-check.ts`), dan uji login serta dasbor staf (`staff-check.ts`) |
+| `scripts/db/` | Seed, reset, check (termasuk perbandingan API dengan mock di `api-parity.ts`), uji API tulis (`write-check.ts`), uji login serta dasbor staf (`staff-check.ts`), dan uji cek rute dengan OSRM (`route-check.ts`) |
 | `scripts/staff/` | Undangan admin pertama (`create-admin.ts`) dan link reset password (`reset-link.ts`) dari baris perintah |
+| `scripts/osrm/` | Unduh data OSM dan bangun graf OSRM untuk development (`prepare.ts`, `download.ts`) |
 
-`npm run check:boundaries` menjaga batas impor antar lapisan: UI tidak boleh mengimpor `lib/mock`, kode browser tidak boleh mengimpor `lib/server`, `lib/server` tidak boleh mengimpor `lib/mock` atau `lib/api`, dan `lib/domain` harus tetap murni. Lima file di `lib/api` masih mengimpor `lib/mock` secara statis; daftar pengecualiannya ada di skrip dan hanya boleh berkurang. Satu pengecualian untuk server: `lib/server` boleh memuat `lib/mock/classifier` lewat `await import()`, untuk classifier tiruan saat development tanpa service ML. Satu pengecualian di `lib/api`: `lib/api/metadata.ts` (fungsi metadata untuk `generateMetadata` dan gambar OG) boleh mengimpor `lib/server`, wajib memuat `import "server-only"`, dan hanya boleh diimpor file server di `app/`.
+`npm run check:boundaries` menjaga batas impor antar lapisan: UI tidak boleh mengimpor `lib/mock`, kode browser tidak boleh mengimpor `lib/server`, `lib/server` tidak boleh mengimpor `lib/mock` atau `lib/api`, dan `lib/domain` harus tetap murni. Empat file di `lib/api` masih mengimpor `lib/mock` secara statis; daftar pengecualiannya ada di skrip dan hanya boleh berkurang. Dua pengecualian untuk server: `lib/server` boleh memuat `lib/mock/classifier` dan `lib/mock/routeGeometry` lewat `await import()`, untuk classifier dan garis rute tiruan saat development tanpa service ML atau OSRM. Satu pengecualian di `lib/api`: `lib/api/metadata.ts` (fungsi metadata untuk `generateMetadata` dan gambar OG) boleh mengimpor `lib/server`, wajib memuat `import "server-only"`, dan hanya boleh diimpor file server di `app/`.
 
 ## Produksi (Vercel)
 
 - Database: Postgres dengan PostGIS dari integrasi Vercel Marketplace (Neon atau Supabase, keduanya mendukung PostGIS). Migrasi `0001_postgis.sql` menyalakan ekstensinya.
 - Env di Vercel: `DATABASE_URL` diisi URL **pooled**, `DATABASE_URL_UNPOOLED` URL langsung (dipakai `drizzle-kit migrate`), dan `DEVICE_SALT` yang berbeda dari lokal.
 - Service ML: `CLASSIFY_URL` dan `CLASSIFY_KEY` (header rahasia bersama; lihat catatan Fase 2 di [`backend-notes.md`](backend-notes.md)).
+- Cek rute dan pencarian tempat: `ROUTING_URL` (OSRM graf mobil), `ROUTING_BICYCLE_URL` (opsional, OSRM graf sepeda), dan `GEOCODER_URL` (Photon), semuanya di VPS. Tanpa `ROUTING_URL` atau `GEOCODER_URL`, endpointnya menjawab `503`. OSRM dan Photon tidak punya login, jadi keduanya perlu dilindungi sebelum produksi (lihat catatan Fase 5 di [`backend-notes.md`](backend-notes.md)).
 - **Foto warga belum diterima di produksi** (`503 photos_disabled`) sampai blur wajah dan plat nomor siap. Di preview, foto belum bisa disimpan (`503 storage_unavailable`) sampai Vercel Blob dipasang.
 - Migrasi dijalankan dari komputer developer atau CI dengan env produksi, bukan saat build Vercel.
 - `db:seed` dan `db:reset` tidak untuk produksi. Keduanya menolak jalan di database selain localhost.
@@ -178,3 +227,10 @@ Jangan pakai `drizzle-kit push`: perintah itu membandingkan dengan database lang
 - **`Password hashing needs Node.js 24.7 or later`**: versi Node terlalu lama. Pasang Node 24 terbaru.
 - **"Terlalu banyak percobaan masuk" (`429 rate_limited`) saat login**: sudah 5 kali gagal dalam 15 menit. Tunggu 15 menit, atau kosongkan `rate_limits` dengan perintah di atas.
 - **Link undangan atau reset "tidak berlaku"**: link sudah dipakai, sudah kedaluwarsa, atau sudah diganti link yang lebih baru untuk email yang sama. Minta admin membuat link baru, atau pakai `npm run staff:create-admin` / `npm run staff:reset-link` di lokal.
+- **"Titik asal atau tujuan ada di luar wilayah peta rute" (`422 outside_coverage`) di cek rute**: data OSRM lokal hanya mencakup DKI Jakarta, jadi rute di Bandung atau ke luar Jakarta memang dijawab begitu.
+- **"Layanan rute tidak bisa dihubungi" (`503 routing_unreachable`)**: server OSRM belum jalan. Jalankan `npm run osrm:up`, atau hapus `ROUTING_URL` dari `.env.local` untuk kembali ke garis rute tiruan.
+- **`osrm:prepare failed: docker did not start`**: Docker Desktop belum jalan.
+- **`osrm:prepare failed: docker exited with code ...`**: baca pesan Docker di atasnya. Penyebab yang umum: koneksi terputus saat mengunduh image, atau memori Docker kurang saat `osrm-extract`. Ulangi setelah penyebabnya beres.
+- **`osrm:prepare` gagal menghapus file lama di `.data/osrm`**: server rute masih menyala. Jalankan `npm run osrm:down`, lalu ulangi.
+- **`osrm:prepare failed: The download stopped at …`**: koneksi ke download.openstreetmap.fr putus lima kali berturut-turut tanpa data baru. Bagian yang sudah terunduh tetap ada di `.data/osrm/jakarta.osm.pbf.part`; jalankan lagi untuk melanjutkan.
+- **`osrm:prepare failed: MD5 does not match`**: unduhan rusak, misalnya karena data diperbarui saat sedang diunduh. File yang rusak sudah dihapus; jalankan lagi.

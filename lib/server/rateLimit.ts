@@ -4,7 +4,8 @@ import { rateLimits } from "./db/schema";
 import { HttpError } from "./http";
 
 /**
- * Hourly limits on the anonymous write endpoints (docs/backend-plan.md, section 6).
+ * Hourly limits on the anonymous endpoints that write, or that call an outside
+ * service (docs/backend-plan.md, section 6).
  *
  * Counted per device AND per network. A device id costs nothing to reset
  * (lib/device.ts), so the network limit is the real ceiling. It is higher than
@@ -17,6 +18,10 @@ export const RATE_LIMITS = {
   report: { device: 10, network: 50 },
   fix_confirmation: { device: 10, network: 50 },
   upvote: { device: 60, network: 300 },
+  /** POST /routes/check: one OSRM request each. */
+  route_check: { device: 120, network: 600 },
+  /** GET /places?q=: one geocoder request each, unless cached (a place input may search as the user types). */
+  place_search: { device: 300, network: 1500 },
 } as const satisfies Record<string, { device: number; network: number }>;
 
 export type RateLimitedAction = keyof typeof RATE_LIMITS;

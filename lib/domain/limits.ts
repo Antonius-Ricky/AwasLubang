@@ -16,6 +16,9 @@ export const FIX_CONFIRM_RADIUS_M = 30;
 /** Hazards within this distance of a route line count for that route. */
 export const ROUTE_BUFFER_M = 20;
 
+/** Shortest straight-line distance the route checker accepts. */
+export const MIN_ROUTE_KM = 0.2;
+
 /** Longest straight-line distance the route checker accepts. */
 export const MAX_ROUTE_KM = 40;
 
