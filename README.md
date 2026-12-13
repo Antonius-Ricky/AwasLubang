@@ -27,6 +27,10 @@ Semua gambar memakai **data contoh**. Foto jalan di dalamnya adalah ilustrasi, d
 
 <img src="docs/screenshots/beranda.jpg" alt="Halaman beranda AwasLubang" width="800">
 
+Di bawah judul ada animasi jalan: mobil menghantam lubang sampai lampu depannya pecah, lalu sepeda motor terjungkal di lubang dan meledak. Mobilnya berganti-ganti (sedan, pikap kabin ganda, angkot, hatchback, MPV, dan SUV). Animasi bisa dijeda, dan tampil sebagai gambar diam bila perangkat meminta gerakan dikurangi.
+
+<img src="docs/screenshots/beranda-animasi.webp" alt="Animasi beranda: sedan menghantam lubang, sepeda motor terjungkal lalu meledak, kemudian pikap lewat" width="800">
+
 ### Melaporkan kerusakan, tanpa login
 
 Foto diambil langsung dengan kamera di aplikasi, dengan waktu dan lokasi GPS tercatat otomatis. Setelah dianalisis, pin di peta hanya bisa digeser sedikit dari titik foto.
