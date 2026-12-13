@@ -25,3 +25,6 @@ __pycache__/
 
 # uploaded photos in development (lib/server/storage.ts, PHOTO_DIR)
 .data/
+# local notes for coding agents
+CLAUDE.md
+PROJECT-SUMMARY.md
