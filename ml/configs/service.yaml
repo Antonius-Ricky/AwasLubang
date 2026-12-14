@@ -2,18 +2,22 @@
 # Numbers come from ml/notebooks/03_evaluate.ipynb (detector) and
 # ml/notebooks/04_road_gate.ipynb (gate, via ml/weights/road_gate.json).
 
-detector_onnx: ml/weights/detector.onnx
+# v2 (2026-12-09): fine-tuned on RDD2022 + Indonesian RDDC2024-ID + close-up pothole sets
+# (ml/notebooks/05, 06). Roll back to v1 with: ml/weights/detector.onnx and trust_confidence 0.50.
+detector_onnx: ml/weights/detector_v2.onnx
 gate_config: ml/weights/road_gate.json
 
-# Raw NMS settings (Ultralytics predict defaults, so ONNX output matches the .pt model).
+# Raw NMS settings: Ultralytics 8.4 predict() defaults, so the service matches the numbers in
+# notebooks 03 and 06 (made with predict()). Note predict uses iou 0.5; only val() uses 0.7.
 nms_conf: 0.25
-nms_iou: 0.7
+nms_iou: 0.5
 max_det: 300
 
 # MIN_CONFIDENCE (0.35) lives in ml/service/severity.py, mirroring lib/domain/classification.ts.
 # Detections between MIN_CONFIDENCE and trust_confidence are kept but flag the result for review.
-# 0.50 = lowest confidence band where >= 70% of test detections were correct (notebook 03, cell 6).
-trust_confidence: 0.50
+# 0.60 = lowest confidence band where >= 70% of test detections were correct, max over the
+# returned classes (notebook 03 on the v2 test set: 0.55 for most classes, 0.60 for transverse cracks).
+trust_confidence: 0.60
 
 # Classes trained but never returned: id 3 is a mix of repair patches, faded markings and manholes.
 hidden_classes: [other_corruption]

@@ -6,6 +6,10 @@
 //   lib/api/               Browser service layer. Never imports lib/server. May import
 //                          lib/mock only with a dynamic import(), except the BASELINE
 //                          files below, which still use static imports today.
+//   lib/api/metadata.ts    The exception (SERVER_ONLY_API): server-only lookups for
+//                          generateMetadata and OG images. May import lib/server, must
+//                          `import "server-only"`, and only server files in app/ may
+//                          import it.
 //   lib/server/            Server code. Never imports lib/api. Never imports lib/mock,
 //                          except the dev-only modules in SERVER_DEV_MOCKS, and those
 //                          only with a dynamic import().
@@ -23,16 +27,23 @@ import { dirname, join, normalize, relative, sep } from "node:path";
  * may only shrink: switch a file's mock branch to `await import("@/lib/mock/...")`
  * and remove it here. A listed file that no longer needs the exemption fails too.
  */
-const BASELINE = new Set(["lib/api/classify.ts", "lib/api/regions.ts", "lib/api/reports.ts", "lib/api/route.ts", "lib/api/submit.ts"]);
+const BASELINE = new Set(["lib/api/classify.ts", "lib/api/regions.ts", "lib/api/reports.ts", "lib/api/submit.ts"]);
 
 /**
  * lib/mock modules that lib/server may load, only with `await import(...)` inside a
  * branch that never runs in production. The classify proxy falls back to the mock
- * classifier in local development when no ML service is configured. This script
+ * classifier in local development when no ML service is configured, and the route
+ * check to the mock route lines when no routing engine is configured. This script
  * only checks the import; the guard that keeps the branch out of production lives
  * in the server code itself.
  */
-const SERVER_DEV_MOCKS = new Set(["lib/mock/classifier"]);
+const SERVER_DEV_MOCKS = new Set(["lib/mock/classifier", "lib/mock/routeGeometry"]);
+
+/**
+ * lib/api modules that run only on the server and read the database directly
+ * (docs/backend-plan.md, section 5: metadata lookups do not go over HTTP).
+ */
+const SERVER_ONLY_API = new Set(["lib/api/metadata"]);
 
 const ROOT = process.cwd();
 const toPosix = (p) => p.split(sep).join("/");
@@ -89,18 +100,26 @@ for (const abs of ["app", "components", "lib"].flatMap((d) => walk(join(ROOT, d)
   const file = toPosix(relative(ROOT, abs));
   const { src, found } = importsOf(abs);
   const isClient = /^\s*["']use client["']/.test(src);
+  const isServerOnlyApi = SERVER_ONLY_API.has(withoutExtension(file));
   const fail = (target, why) => violations.push(`${file} -> ${target}: ${why}`);
+
+  if (isServerOnlyApi && !/^\s*import\s+["']server-only["']/m.test(src)) {
+    violations.push(`${file}: reads the database, so it must import "server-only"`);
+  }
 
   for (const { target, kind } of found) {
     const toMock = under(target, "lib/mock");
     const toServer = under(target, "lib/server");
     const toApi = under(target, "lib/api");
+    const toServerOnlyApi = SERVER_ONLY_API.has(withoutExtension(target));
 
     if (under(file, "app") || under(file, "components")) {
       if (toMock) fail(target, "UI must not import lib/mock; use lib/api");
       if (toServer && (under(file, "components") || isClient)) fail(target, "client code must not import lib/server");
+      if (toServerOnlyApi && (under(file, "components") || isClient)) fail(target, "server-only lookups: only server files in app/ may import them");
     } else if (under(file, "lib/api")) {
-      if (toServer) fail(target, "lib/api runs in the browser and must not import lib/server");
+      if (toServer && !isServerOnlyApi) fail(target, "lib/api runs in the browser and must not import lib/server");
+      if (toServerOnlyApi) fail(target, "server-only lookups: only server files in app/ may import them");
       if (toMock && kind === "static") {
         if (BASELINE.has(file)) baselineStillNeeded.add(file);
         else fail(target, "static import of lib/mock; use `await import(...)` inside the mock branch");

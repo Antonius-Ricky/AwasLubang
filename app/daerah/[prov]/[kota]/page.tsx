@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getRegionForMetadata, getRegionStatsForMetadata } from "@/lib/api/regions";
+import { getRegionForMetadata, getRegionStatsForMetadata } from "@/lib/api/metadata";
 import { RegionDetail } from "@/components/region/RegionDetail";
 
 type Params = { params: Promise<{ prov: string; kota: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { prov, kota } = await params;
-  const region = getRegionForMetadata(prov, kota);
+  const region = await getRegionForMetadata(prov, kota);
   if (!region) return { title: "Daerah tidak ditemukan" };
-  const s = getRegionStatsForMetadata(region.id);
+  const s = await getRegionStatsForMetadata(region.id);
   const description = s
     ? `${region.name}: ${s.open} laporan jalan rusak masih terbuka, rata-rata ${s.avg_days_open} hari belum diperbaiki, ${s.repair_rate}% diperbaiki (dikonfirmasi warga).`
     : `Statistik laporan jalan rusak di ${region.name}.`;
@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function RegionPage({ params }: Params) {
   const { prov, kota } = await params;
-  const region = getRegionForMetadata(prov, kota);
+  const region = await getRegionForMetadata(prov, kota);
   if (!region) notFound();
 
   return (

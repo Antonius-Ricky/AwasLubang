@@ -16,11 +16,32 @@ export const FIX_CONFIRM_RADIUS_M = 30;
 /** Hazards within this distance of a route line count for that route. */
 export const ROUTE_BUFFER_M = 20;
 
+/** Shortest straight-line distance the route checker accepts. */
+export const MIN_ROUTE_KM = 0.2;
+
 /** Longest straight-line distance the route checker accepts. */
 export const MAX_ROUTE_KM = 40;
+
+/**
+ * The route check covers DKI Jakarta only (the map data of the routing engine).
+ * A box around the city: it also takes in a little of Tangerang and Bekasi.
+ */
+export const ROUTE_AREA = { south: -6.38, north: -6.08, west: 106.68, east: 106.98 };
 
 /** Regions with fewer reports than this are listed separately, not ranked. */
 export const DEFAULT_MIN_REPORTS = 5;
 
 /** Largest photo accepted (before client-side compression). */
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/** Longest report description. components/lapor/DetailsStep.tsx caps its textarea at the same length. */
+export const MAX_DESCRIPTION_CHARS = 500;
+
+/** A report photo must be sent within this long after the in-app camera took it (lib/domain/captureProof.ts). */
+export const MAX_CAPTURE_AGE_MS = 60 * 60 * 1000;
+
+/** The in-app camera's shutter stays locked until the GPS fix is at least this accurate. */
+export const MAX_CAPTURE_ACCURACY_M = 100;
+
+/** The report pin may be moved at most this far from where the photo was taken (you stand a few metres from the hole). */
+export const MAX_PIN_FROM_CAPTURE_M = 50;

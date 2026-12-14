@@ -1,7 +1,8 @@
 /**
- * Read-only health check of the database: PostGIS, row counts, invariants, and
+ * Read-only health check of the database: PostGIS, row counts, invariants,
  * whether the seeded reports derive the same status and support count as the
- * mock does. Safe to run any time:  npm run db:check
+ * mock does, and whether the read API returns what the mock returns
+ * (./api-parity.ts). Safe to run any time:  npm run db:check
  */
 import { sql } from "drizzle-orm";
 import { resolveRepairStatus } from "@/lib/domain/repairStatus";
@@ -10,6 +11,7 @@ import { allReports } from "@/lib/mock/store";
 import { closeDb, getDb } from "@/lib/server/db/client";
 import { toDomainConfirmations } from "@/lib/server/db/mappers";
 import { fixConfirmations, reports, type FixConfirmationRow } from "@/lib/server/db/schema";
+import { checkApiParity } from "./api-parity";
 import { describeDatabaseUrl, loadLocalEnv, requireDatabaseUrl } from "./env";
 
 type Row = Record<string, unknown>;
@@ -84,14 +86,23 @@ async function main(): Promise<void> {
   }
   const missing = [...mock.keys()].filter((id) => !rows.some((r) => r.id === id));
   const compared = rows.length - notInMock;
+  // The mock seed is anchored to the start of the current UTC day; the database keeps the day it was seeded on.
+  const sample = rows.find((r) => mock.has(r.id));
+  const seedDayMoved = sample !== undefined && sample.reportedAt.toISOString() !== mock.get(sample.id)!.reported_at;
+  const reseed = "the seed is from an earlier day than the mock's; run npm run db:reset to compare";
 
   if (missing.length) bad("Seed completeness", `${missing.length} mock reports missing, e.g. ${missing.slice(0, 3).join(", ")}`);
   else ok("Every mock report is in the database");
-  if (statusDiff.length) bad("Status parity", `${statusDiff.length} differ, e.g. ${statusDiff.slice(0, 3).join(", ")}`);
+  if (statusDiff.length) bad("Status parity", `${statusDiff.length} differ, e.g. ${statusDiff.slice(0, 3).join(", ")}${seedDayMoved ? ` (${reseed})` : ""}`);
   else ok("Derived status matches the mock", `${compared} reports`);
   if (supportDiff.length) bad("Support parity", `${supportDiff.length} differ, e.g. ${supportDiff.slice(0, 3).join(", ")}`);
   else ok("Support counts match the mock", `${compared} reports`);
   if (notInMock) console.log(`  info ${notInMock} report(s) created after seeding (not compared)`);
+
+  console.log("\nRead API (lib/server, behind app/api) against the mock");
+  if (notInMock || missing.length) console.log("  skip the database is not the plain seed (run npm run db:reset to compare)");
+  else if (seedDayMoved) console.log(`  skip ${reseed}`);
+  else await checkApiParity(ok, bad);
 
   if (problems.length) {
     console.log(`\n${problems.length} check(s) failed.`);

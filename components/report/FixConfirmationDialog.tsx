@@ -1,31 +1,33 @@
 "use client";
 
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
-import type { CitizenVerdict, ClassificationResult, FixConfirmationResult, Report } from "@/lib/types";
+import type { CaptureFix, CitizenVerdict, ClassificationResult, FixConfirmationResult, Report } from "@/lib/types";
 import { USE_MOCK } from "@/lib/config";
 import { classifyPhoto, validatePhoto } from "@/lib/api/classify";
 import { FIX_CONFIRM_RADIUS_M, submitFixConfirmation } from "@/lib/api/reports";
-import { distanceMeters, getCurrentPosition, type LatLng } from "@/lib/geo";
+import { distanceMeters, type LatLng } from "@/lib/geo";
 import { compressImage } from "@/lib/utils/image";
 import { CITIZEN_VERDICT_LABEL, REPAIR_VERDICT_LABEL } from "@/lib/labels";
 import { AnalyzingNotice, RejectionNotice } from "./ClassificationView";
 import { MockClassifierRules } from "@/components/dev/MockClassifierRules";
+import { CameraCapture, DEV_FILE_PICKER, devCaptureFix, formatStamp } from "./CameraCapture";
 
 export type FixDialogHandle = { open: () => void };
 
-type Photo = { file: File; previewUrl: string; result: ClassificationResult };
+type Photo = { file: File; previewUrl: string; result: ClassificationResult; capture: CaptureFix };
 type PhotoPhase =
   | { kind: "idle" }
+  | { kind: "camera" }
   | { kind: "working"; previewUrl: string }
   | { kind: "rejected"; message: string }
   | { kind: "error"; message: string }
   | { kind: "done"; photo: Photo };
-type GeoPhase = { kind: "idle" } | { kind: "locating" } | { kind: "error"; message: string } | { kind: "done"; pos: LatLng; distance: number; simulated?: boolean };
 
 /**
  * Citizen fix confirmation:
- *   1. "after" photo, classified with context "fix_confirmation" (non-road photos are rejected)
- *   2. location check: must be within 30 m of the report (Turf), otherwise blocked with an explanation
+ *   1. "after" photo, taken with the in-app camera only (never the gallery), classified with context
+ *      "fix_confirmation" (non-road photos are rejected). The GPS fix at the shutter is the citizen's position.
+ *   2. location check: the photo's capture point must be within 30 m of the report (Turf), otherwise blocked
  *   3. "Sudah diperbaiki" / "Masih rusak". If it contradicts the photo verdict, it is still sent but
  *      flagged for human review and does not count until reviewed.
  * The service re-checks everything server-side.
@@ -33,9 +35,10 @@ type GeoPhase = { kind: "idle" } | { kind: "locating" } | { kind: "error"; messa
 export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Report; onUpdated: (r: Report) => void }>(
   function FixConfirmationDialog({ report, onUpdated }, ref) {
     const dialogRef = useRef<HTMLDialogElement>(null);
-    const fileRef = useRef<HTMLInputElement>(null);
+    const devFileRef = useRef<HTMLInputElement>(null);
     const [photo, setPhoto] = useState<PhotoPhase>({ kind: "idle" });
-    const [geo, setGeo] = useState<GeoPhase>({ kind: "idle" });
+    /** Demo only (USE_MOCK): a pretend position instead of the capture point. */
+    const [simulated, setSimulated] = useState<LatLng | null>(null);
     const [verdict, setVerdict] = useState<CitizenVerdict | null>(null);
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<FixConfirmationResult | null>(null);
@@ -43,7 +46,7 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
 
     const reset = () => {
       setPhoto({ kind: "idle" });
-      setGeo({ kind: "idle" });
+      setSimulated(null);
       setVerdict(null);
       setResult(null);
       setSendError(null);
@@ -59,7 +62,7 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
     const close = () => dialogRef.current?.close();
     const titleId = `fix-title-${report.id}`;
 
-    async function onFile(file: File | undefined) {
+    async function onPhoto(file: File | undefined, capture: CaptureFix) {
       if (!file) return;
       const invalid = validatePhoto(file);
       if (invalid) return setPhoto({ kind: "error", message: invalid });
@@ -69,30 +72,24 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
       try {
         const res = await classifyPhoto(compressed, "fix_confirmation");
         if (!res.is_road) setPhoto({ kind: "rejected", message: res.rejection_reason ?? "Foto ini tidak terdeteksi sebagai jalan" });
-        else setPhoto({ kind: "done", photo: { file: compressed, previewUrl, result: res } });
+        else setPhoto({ kind: "done", photo: { file: compressed, previewUrl, result: res, capture } });
       } catch (e) {
         setPhoto({ kind: "error", message: e instanceof Error ? e.message : "Analisis foto gagal." });
       }
     }
 
-    async function locate() {
-      setGeo({ kind: "locating" });
-      try {
-        const p = await getCurrentPosition();
-        setGeo({ kind: "done", pos: p, distance: Math.round(distanceMeters(p, report)) });
-      } catch (e) {
-        setGeo({ kind: "error", message: e instanceof Error ? e.message : "Lokasi tidak bisa didapat." });
-      }
-    }
-
     function simulate(offsetM: number) {
       // ~1e-5 deg lat ≈ 1.1 m
-      const pos = { lat: report.lat + (offsetM / 111_000), lng: report.lng };
-      setGeo({ kind: "done", pos, distance: Math.round(distanceMeters(pos, report)), simulated: true });
+      setSimulated({ lat: report.lat + offsetM / 111_000, lng: report.lng });
     }
 
+    // Where the citizen stood: the capture point of the after photo (or the demo's pretend position).
+    const capture = photo.kind === "done" ? photo.photo.capture : null;
+    const position = simulated ?? (capture ? { lat: capture.lat, lng: capture.lng } : null);
+    const distance = position ? Math.round(distanceMeters(position, report)) : null;
+
     async function send() {
-      if (photo.kind !== "done" || geo.kind !== "done" || !verdict) return;
+      if (photo.kind !== "done" || !position || !verdict) return;
       setSending(true);
       setSendError(null);
       try {
@@ -100,7 +97,8 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
           photo: photo.photo.file,
           photoName: photo.photo.file.name,
           verdict,
-          position: geo.pos,
+          position,
+          capture: photo.photo.capture,
         });
         setResult(res);
         if (res.ok) onUpdated(res.report);
@@ -111,7 +109,7 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
       }
     }
 
-    const inRange = geo.kind === "done" && geo.distance <= FIX_CONFIRM_RADIUS_M;
+    const inRange = distance !== null && distance <= FIX_CONFIRM_RADIUS_M;
     const photoVerdict = photo.kind === "done" ? photo.photo.result.repair_verdict ?? "unclear" : null;
     const mismatch = photoVerdict && verdict && photoVerdict !== "unclear" && photoVerdict !== verdict;
     const canSend = photo.kind === "done" && inRange && verdict !== null && !sending;
@@ -120,6 +118,8 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
+        // A closed <dialog> keeps its contents mounted: drop the camera so it turns off.
+        onClose={() => setPhoto((p) => (p.kind === "camera" ? { kind: "idle" } : p))}
         className="m-auto max-h-[92dvh] w-[min(36rem,calc(100vw-1rem))] overflow-y-auto rounded-sign border border-line bg-asphalt p-0 text-ivory backdrop:bg-black/75"
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-asphalt px-4 py-3">
@@ -145,7 +145,8 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
           ) : (
             <>
               <p className="text-sm text-muted">
-                Butuh 2 warga berbeda agar laporan dihitung diperbaiki. Konfirmasi hanya bisa dikirim dari lokasi (radius {FIX_CONFIRM_RADIUS_M} m).
+                Butuh 2 warga berbeda agar laporan dihitung diperbaiki. Foto diambil langsung dengan kamera di halaman ini, dan lokasi GPS saat
+                memotret harus dalam radius {FIX_CONFIRM_RADIUS_M} m dari titik laporan.
               </p>
 
               {/* 1. Photo */}
@@ -153,12 +154,38 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
                 <h3 id="fx-1" className="text-xl">
                   <span className="font-mono text-signal">1</span> Foto kondisi sekarang
                 </h3>
-                <input ref={fileRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void onFile(e.target.files?.[0])} />
                 {photo.kind === "idle" && (
-                  <button type="button" onClick={() => fileRef.current?.click()} className="h-11 rounded-sign bg-signal px-4 font-display font-bold uppercase text-asphalt hover:bg-ivory">
-                    Ambil / pilih foto sesudah
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setPhoto({ kind: "camera" })} className="h-11 rounded-sign bg-signal px-4 font-display font-bold uppercase text-asphalt hover:bg-ivory">
+                      Buka kamera
+                    </button>
+                    {DEV_FILE_PICKER && (
+                      <>
+                        <input
+                          ref={devFileRef}
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void onPhoto(f, await devCaptureFix());
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => devFileRef.current?.click()}
+                          className="h-11 rounded-sign border-2 border-dashed border-muted px-3 font-mono text-xs uppercase text-muted hover:text-ivory"
+                          title="Hanya di next dev: classifier tiruan membaca nama file"
+                        >
+                          Dev: pilih file
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
+                {photo.kind === "camera" && <CameraCapture onCapture={(file, fix) => void onPhoto(file, fix)} onCancel={() => setPhoto({ kind: "idle" })} />}
                 {photo.kind === "working" && <AnalyzingNotice previewUrl={photo.previewUrl} label="Menilai foto sesudah…" />}
                 {photo.kind === "rejected" && <RejectionNotice message={photo.message} onRetry={() => setPhoto({ kind: "idle" })} />}
                 {photo.kind === "error" && (
@@ -176,8 +203,11 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
                     <div className="text-sm">
                       <p className="font-semibold">Penilaian foto: {REPAIR_VERDICT_LABEL[photoVerdict ?? "unclear"]}</p>
                       {photo.photo.result.needs_human_review && <p className="text-muted">Akan ditinjau manual sebelum dihitung.</p>}
+                      <p className="mt-1 font-mono text-xs text-signal">
+                        {formatStamp(photo.photo.capture.takenAt, photo.photo.capture.lat, photo.photo.capture.lng, photo.photo.capture.accuracy)}
+                      </p>
                       <button type="button" className="mt-1 text-signal underline underline-offset-4" onClick={() => setPhoto({ kind: "idle" })}>
-                        Ganti foto
+                        Foto ulang
                       </button>
                     </div>
                   </div>
@@ -188,37 +218,33 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
               {/* 2. Location */}
               <section aria-labelledby="fx-2" className="space-y-3">
                 <h3 id="fx-2" className="text-xl">
-                  <span className="font-mono text-signal">2</span> Cek lokasi
+                  <span className="font-mono text-signal">2</span> Lokasi foto
                 </h3>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={locate} disabled={geo.kind === "locating"} className="h-11 rounded-sign border-2 border-ivory px-4 font-display font-bold uppercase hover:border-signal hover:text-signal disabled:opacity-60">
-                    {geo.kind === "locating" ? "Mencari lokasi…" : "Cek lokasi saya"}
-                  </button>
-                  {USE_MOCK && (
-                    <>
-                      <button type="button" onClick={() => simulate(6)} className="h-11 rounded-sign border-2 border-dashed border-muted px-3 font-mono text-xs uppercase text-muted hover:text-ivory">
-                        Dev: di lokasi (6 m)
-                      </button>
-                      <button type="button" onClick={() => simulate(120)} className="h-11 rounded-sign border-2 border-dashed border-muted px-3 font-mono text-xs uppercase text-muted hover:text-ivory">
-                        Dev: 120 m jauhnya
-                      </button>
-                    </>
-                  )}
-                </div>
+                {USE_MOCK && photo.kind === "done" && (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => simulate(6)} className="h-11 rounded-sign border-2 border-dashed border-muted px-3 font-mono text-xs uppercase text-muted hover:text-ivory">
+                      Dev: di lokasi (6 m)
+                    </button>
+                    <button type="button" onClick={() => simulate(120)} className="h-11 rounded-sign border-2 border-dashed border-muted px-3 font-mono text-xs uppercase text-muted hover:text-ivory">
+                      Dev: 120 m jauhnya
+                    </button>
+                  </div>
+                )}
                 <div aria-live="polite">
-                  {geo.kind === "error" && <p className="text-sm">{geo.message}</p>}
-                  {geo.kind === "done" &&
-                    (inRange ? (
-                      <p className="flex items-center gap-2 text-sm">
-                        <span aria-hidden="true" className="text-signal">✓</span> Kamu sekitar <span className="font-mono">{geo.distance} m</span> dari titik laporan.
-                        {geo.simulated && <span className="text-muted">(simulasi)</span>}
-                      </p>
-                    ) : (
-                      <p className="rounded-sign border border-line border-l-4 border-l-signal bg-surface p-3 text-sm">
-                        Kamu berada sekitar <span className="font-mono">{geo.distance.toLocaleString("id-ID")} m</span> dari titik laporan. Konfirmasi
-                        hanya bisa dikirim dalam radius {FIX_CONFIRM_RADIUS_M} m, supaya yang menilai benar-benar melihat langsung.
-                      </p>
-                    ))}
+                  {distance === null ? (
+                    <p className="text-sm text-muted">Lokasi diambil otomatis dari GPS saat kamu memotret.</p>
+                  ) : inRange ? (
+                    <p className="flex items-center gap-2 text-sm">
+                      <span aria-hidden="true" className="text-signal">✓</span> Foto diambil sekitar <span className="font-mono">{distance} m</span> dari titik laporan.
+                      {simulated && <span className="text-muted">(simulasi)</span>}
+                    </p>
+                  ) : (
+                    <p className="rounded-sign border border-line border-l-4 border-l-signal bg-surface p-3 text-sm">
+                      Foto diambil sekitar <span className="font-mono">{distance.toLocaleString("id-ID")} m</span> dari titik laporan. Konfirmasi hanya
+                      bisa dikirim dalam radius {FIX_CONFIRM_RADIUS_M} m, supaya yang menilai benar-benar melihat langsung. Datangi lokasinya, lalu foto
+                      ulang.
+                    </p>
+                  )}
                 </div>
               </section>
 
@@ -261,7 +287,7 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
               </button>
               {!canSend && !sending && (
                 <p className="text-center text-xs text-muted">
-                  {photo.kind !== "done" ? "Unggah foto sesudah dulu." : !inRange ? "Lokasi belum dicek atau terlalu jauh." : "Pilih kondisinya sekarang."}
+                  {photo.kind !== "done" ? "Ambil foto sesudah dulu." : !inRange ? "Foto diambil terlalu jauh dari titik laporan." : "Pilih kondisinya sekarang."}
                 </p>
               )}
             </>

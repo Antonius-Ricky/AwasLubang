@@ -1,16 +1,18 @@
+import { length, lineString } from "@turf/turf";
 import type { LngLat, VehicleMode } from "@/lib/types";
+import type { RouteLine } from "@/lib/domain/routeCheck";
 import { hashString, mulberry32 } from "./prng";
 
 /**
- * Mock route geometry. Stands in for a routing engine (OSRM/Valhalla/GraphHopper).
+ * Mock route geometry. Stands in for the routing engine (OSRM on the server).
  *
  * For any origin/destination pair it deterministically produces 3 polylines:
  *   v0 "Jalan utama"      gentle arc (main road)
  *   v1 "Jalan alternatif" wider arc on the same side
  *   v2 "Jalan kecil"      grid-like staircase on the other side (side streets)
  * The pair is canonicalised so A->B and B->A share the same roads.
- * The seed places corridor reports on these same polylines between preset
- * places, so route checks between presets always find realistic hazards.
+ * The seed places corridor reports on these same polylines between its corridor
+ * points (seed.ts), so checks between most presets find realistic hazards.
  */
 
 export type RouteVariant = { id: "v0" | "v1" | "v2"; name: string; coordinates: [number, number][] };
@@ -101,3 +103,15 @@ export const MOCK_SPEED_KMH: Record<RouteVariant["id"], Record<VehicleMode, numb
   v1: { mobil: 24, motor: 31, sepeda: 14 },
   v2: { mobil: 15, motor: 30, sepeda: 15 }, // side streets: slow for cars, fine for bikes
 };
+
+/**
+ * The mock's route lines for the shared route check (lib/domain/routeCheck.ts):
+ * length measured along the line, duration at MOCK_SPEED_KMH. Mock mode uses
+ * them, and so does a development server without ROUTING_URL.
+ */
+export function mockRouteLines(origin: LngLat, destination: LngLat, vehicle: VehicleMode): RouteLine[] {
+  return generateRouteVariants(origin, destination).map((v) => {
+    const distance_m = Math.round(length(lineString(v.coordinates), { units: "meters" }));
+    return { ...v, distance_m, duration_s: Math.round((distance_m / 1000 / MOCK_SPEED_KMH[v.id][vehicle]) * 3600) };
+  });
+}

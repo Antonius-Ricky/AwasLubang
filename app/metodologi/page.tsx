@@ -9,6 +9,7 @@ import { DEFAULT_MIN_REPORTS } from "@/lib/api/regions";
 import { DUPLICATE_RADIUS_M, FIX_CONFIRM_RADIUS_M } from "@/lib/api/reports";
 import { ROUTE_BUFFER_M } from "@/lib/api/route";
 import { PRIORITY_THRESHOLDS } from "@/lib/domain/support";
+import { MAX_CAPTURE_ACCURACY_M, MAX_CAPTURE_AGE_MS, MAX_PIN_FROM_CAPTURE_M } from "@/lib/domain/limits";
 import { DANGER_LABEL, VEHICLE_LABEL } from "@/lib/labels";
 import { LaneDivider } from "@/components/ui/LaneDivider";
 import { MarkerLegend } from "@/components/markers/HazardMarker";
@@ -73,8 +74,20 @@ export default function MetodologiPage() {
               memang jalan, lalu diperkirakan jenis kerusakan dan tingkat keparahannya.
             </p>
             <p>
+              Foto hanya bisa diambil langsung dengan kamera di aplikasi, tidak dari galeri. Saat memotret, lokasi GPS dan waktunya
+              tercatat otomatis: tombol foto baru aktif kalau akurasi GPS <Num>{MAX_CAPTURE_ACCURACY_M} m</Num> atau lebih baik, laporan
+              harus dikirim paling lambat <Num>{Math.round(MAX_CAPTURE_AGE_MS / 60_000)} menit</Num> setelah foto diambil, dan pin di peta
+              hanya bisa digeser paling jauh <Num>{MAX_PIN_FROM_CAPTURE_M} m</Num> dari titik foto. Server memeriksa ulang semuanya, supaya
+              laporan sulit dibantah sebagai foto lama atau salah lokasi. Ini menutup cara yang umum, tapi bukan jaminan mutlak: GPS
+              palsu di ponsel tetap mungkin, dan itu yang diperiksa moderator.
+            </p>
+            <p>
               Sistem hanya menolak foto yang jelas bukan jalan. Kalau hasilnya ragu, laporan tetap diterima dan ditandai untuk ditinjau
               manual. Deteksi dengan keyakinan di bawah <Num>{Math.round(MIN_CONFIDENCE * 100)}%</Num> diabaikan saat menilai keparahan.
+            </p>
+            <p>
+              Laporan yang hasil analisis fotonya masih ragu, misalnya karena kerusakan tidak terdeteksi dengan jelas, tetap tampil
+              di peta. Laporan ini baru dihitung dalam statistik daerah setelah diperiksa moderator atau ditangani petugas.
             </p>
             <p>
               Laporan dengan jenis kerusakan yang sama dalam radius <Num>{DUPLICATE_RADIUS_M} m</Num> dianggap kemungkinan duplikat. Pelapor
@@ -99,8 +112,8 @@ export default function MetodologiPage() {
             <p>
               Klaim perbaikan dari instansi dicatat sebagai <Strong>Klaim Diperbaiki</Strong> dan <Strong>tidak dihitung</Strong> sebagai
               perbaikan di statistik mana pun. Laporan baru berstatus <Strong>Diperbaiki</Strong> setelah{" "}
-              <Num>{REQUIRED_CONFIRMATIONS}</Num> warga berbeda mengirim foto sesudah dari lokasi, dalam radius{" "}
-              <Num>{FIX_CONFIRM_RADIUS_M} m</Num> dari titik laporan, dan foto itu dinilai memperlihatkan jalan yang sudah ditambal.
+              <Num>{REQUIRED_CONFIRMATIONS}</Num> warga berbeda mengirim foto sesudah yang diambil langsung dengan kamera aplikasi, dengan
+              lokasi GPS saat memotret dalam radius <Num>{FIX_CONFIRM_RADIUS_M} m</Num> dari titik laporan, dan foto itu dinilai memperlihatkan jalan yang sudah ditambal.
             </p>
             <ul className="list-none space-y-2 pl-0">
               <Li>

@@ -6,6 +6,7 @@ import type {
   DamageType,
   DangerLevel,
   DurationEstimate,
+  HideReason,
   LanePosition,
   LeaderboardMetric,
   LeaderboardView,
@@ -14,7 +15,9 @@ import type {
   ReportSort,
   ReportStatus,
   RoadAuthority,
+  ScopeAuthority,
   Severity,
+  StaffRole,
   VehicleMode,
 } from "@/lib/types";
 
@@ -49,6 +52,10 @@ export const LEADERBOARD_METRICS = ["open_count", "avg_days_open", "repair_rate"
 export const LEADERBOARD_VIEWS = ["sorotan", "teladan"] as const satisfies readonly LeaderboardView[];
 export const VEHICLE_MODES = ["motor", "mobil", "sepeda"] as const satisfies readonly VehicleMode[];
 export const CLASSIFICATION_CONTEXTS = ["report", "fix_confirmation"] as const satisfies readonly ClassificationContext[];
+export const STAFF_ROLES = ["admin", "moderator", "petugas"] as const satisfies readonly StaffRole[];
+/** Authorities a petugas scope can name ("unknown" is a citizen's answer, not an agency). */
+export const SCOPE_AUTHORITIES = ["national", "provincial", "regency_city"] as const satisfies readonly ScopeAuthority[];
+export const HIDE_REASONS = ["spam", "abuse", "not_road_damage", "duplicate", "private_info", "other"] as const satisfies readonly HideReason[];
 
 /* Completeness checks (type-level only, no runtime cost). */
 type IsComplete<T extends string, L extends readonly string[]> = [Exclude<T, L[number]>] extends [never] ? true : false;
@@ -71,4 +78,7 @@ export type EnumListsAreComplete = [
   Expect<IsComplete<LeaderboardView, typeof LEADERBOARD_VIEWS>>,
   Expect<IsComplete<VehicleMode, typeof VEHICLE_MODES>>,
   Expect<IsComplete<ClassificationContext, typeof CLASSIFICATION_CONTEXTS>>,
+  Expect<IsComplete<StaffRole, typeof STAFF_ROLES>>,
+  Expect<IsComplete<ScopeAuthority, typeof SCOPE_AUTHORITIES>>,
+  Expect<IsComplete<HideReason, typeof HIDE_REASONS>>,
 ];

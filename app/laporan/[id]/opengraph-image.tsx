@@ -1,4 +1,4 @@
-import { getReportByIdForMetadata } from "@/lib/api/reports";
+import { getReportByIdForMetadata } from "@/lib/api/metadata";
 import { reportDayCount, formatDayCount } from "@/lib/utils/days";
 import { C, CheckIcon, OG_SIZE, idNum, renderOg } from "@/lib/og";
 
@@ -12,7 +12,7 @@ export const alt = "Ringkasan laporan jalan rusak di AwasLubang: berapa hari bel
  */
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const r = getReportByIdForMetadata(id);
+  const r = await getReportByIdForMetadata(id);
 
   if (!r) {
     return renderOg({

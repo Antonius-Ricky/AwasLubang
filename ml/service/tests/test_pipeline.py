@@ -14,9 +14,11 @@ from PIL import Image
 
 from ml.service.detector import Box
 from ml.service.gate import GateResult
-from ml.service.pipeline import NOT_ROAD_MESSAGE, Pipeline
+from ml.service.pipeline import NOT_ROAD_MESSAGE, Pipeline, load_config
 
 ROOT = Path(__file__).resolve().parents[3]
+# The detector the service is configured to use (ml/configs/service.yaml).
+DETECTOR = load_config(ROOT)["detector_onnx"]
 IMAGE = Image.new("RGB", (640, 480), (120, 120, 120))
 
 
@@ -39,7 +41,7 @@ def pothole(conf, w=0.1, h=0.1):
     return Box(cls=4, name="pothole", confidence=conf, bbox=[0.4, 0.5, w, h])
 
 
-@unittest.skipUnless((ROOT / "ml/weights/detector.onnx").exists(), "needs ml/weights/detector.onnx")
+@unittest.skipUnless(DETECTOR.exists(), "needs the configured detector")
 class ReportContext(unittest.TestCase):
     def test_not_a_road_is_rejected_with_the_exact_message(self):
         gate = GateResult(is_road=False, road_confidence=0.02, uncertain=False)
@@ -103,7 +105,7 @@ class ReportContext(unittest.TestCase):
         # FastAPI both reject them, so this would only surface as a 500 in production.
         from ml.service.detector import Detector
 
-        real = Detector(ROOT / "ml/weights/detector.onnx")
+        real = Detector(DETECTOR)
         boxes = real.predict(Image.new("RGB", (900, 600), (90, 90, 90)))
         p = Pipeline(ROOT, load_gate=False)
         p.gate = StubGate(GateResult(is_road=True, road_confidence=0.99, uncertain=False))
@@ -112,7 +114,7 @@ class ReportContext(unittest.TestCase):
         json.dumps(p.classify(IMAGE, "fix_confirmation"))
 
 
-@unittest.skipUnless((ROOT / "ml/weights/detector.onnx").exists(), "needs ml/weights/detector.onnx")
+@unittest.skipUnless(DETECTOR.exists(), "needs the configured detector")
 class FixConfirmationContext(unittest.TestCase):
     def test_clear_road_without_damage_is_repaired(self):
         r = pipeline([]).classify(IMAGE, "fix_confirmation")

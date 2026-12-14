@@ -171,8 +171,8 @@ Semua response mengikuti tipe di `lib/types.ts`. Error selalu `{ code, message }
 | POST | `/reports/:id/fix-confirmations` (multipart) | `submitFixConfirmation` | cek radius 30 m, satu per device, klasifikasi mode `fix_confirmation`, lalu hitung ulang status. Kode error: `not_road`, `too_far`, `already_confirmed`, `not_applicable` |
 | POST | `/classify` (multipart: photo, context) | `classifyPhoto` | proxy ke service ML |
 | GET | `/provinces`, `/regions`, `/regions/:prov/:slug` | `lib/api/regions.ts` | |
-| GET | `/regions/lookup?lat=&lng=` | `resolveRegion` | `ST_Contains` ke `regions.boundary` |
-| GET | `/regions/:id/stats`, `/stats/national` | | dari view SQL + `region_daily_stats` |
+| GET | `/regions/lookup?lat=&lng=` | `resolveRegion` | `ST_Covers` ke `regions.boundary` (bagian 10) |
+| GET | `/stats/regions/:id`, `/stats/national` | `getRegionStats`, `getNationalStats` | dihitung dengan `computeStats()` (bagian 10) |
 | GET | `/leaderboard?metric=&view=&province=&minReports=&search=` | `getLeaderboard` | |
 | GET | `/places?q=` | `getPlaces` | fase 5 |
 | POST | `/routes/check` | `checkRoute` | fase 5: OSRM (alternatives) + logika buffer/skor dari `lib/domain/routeScore.ts` |
@@ -222,7 +222,7 @@ Fungsi yang juga perlu diganti: `getReportByIdForMetadata`, `getRegionForMetadat
 | **2. API tulis (anonim)** | upload foto, `POST /reports`, upvote, fix confirmation, `/classify` (masih mock), rate limit | Alur `/lapor` dan konfirmasi perbaikan jalan ujung ke ujung |
 | **3. Login + dasbor staf** | tabel auth, endpoint auth, undangan via email, `/masuk`, `/dasbor`, antrean review, klaim petugas, audit log | Admin bisa undang moderator & petugas; petugas bisa klaim, warga mengonfirmasi |
 | **4. ML** | service FastAPI + ONNX, ganti mock classifier | Foto asli diklasifikasi model |
-| **5. Rute & tempat** | OSRM (data OSM Indonesia/Jawa), geocoder (Photon/Nominatim self-host atau API berbayar) | `/cek-rute` jalan untuk lokasi bebas, bukan hanya preset |
+| **5. Rute & tempat** | OSRM (data OSM DKI Jakarta saja, lihat bagian 10), geocoder (Photon/Nominatim self-host atau API berbayar) | `/cek-rute` jalan untuk lokasi bebas, bukan hanya preset |
 | **6. Produksi** | test (vitest untuk domain + integration test API), deploy, backup DB, monitoring error | Bisa dipakai publik |
 
 Kontrak tetap: jangan ubah bentuk tipe di `lib/types.ts` tanpa kesepakatan, karena frontend bergantung padanya. Kalau perlu field baru, tambahkan (jangan ganti nama).
@@ -251,7 +251,23 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 | Lokasi backend | Repo yang sama, Next.js Route Handlers. |
 | Hosting | **Vercel.** Database dan foto memakai layanan terkelola (lihat di bawah); service ML dan OSRM tetap di VPS terpisah. |
 | Pembagian tugas | Backend dan login: arlxaa. Frontend dan ML: Antonius-Ricky. |
-| Email (undangan, reset password) | Belum diputuskan; baru dibutuhkan di Fase 3. |
+| Email (undangan, reset password) | Tanpa layanan email: admin menyalin link undangan dan reset dari dasbor, lalu mengirimkannya sendiri (diputuskan di Fase 3). |
+
+### Keputusan 13 Desember 2026
+
+- **Data peta untuk rute (OSRM) hanya DKI Jakarta**, juga di produksi, karena data seluruh Indonesia atau Jawa terlalu berat. Ini menggantikan "Indonesia/Jawa" di bagian 8. `/cek-rute` hanya melayani rute di dalam Jakarta, di mode mock dan database: semua 12 preset tempat ada di Jakarta, dan titik di luar `ROUTE_AREA` (`lib/domain/limits.ts`, kotak di sekitar Jakarta) dijawab `outside_coverage`. Keputusan ini tidak membatasi wilayah laporan warga.
+- **Foto laporan dan konfirmasi perbaikan hanya dari kamera di dalam aplikasi**, bukan dari galeri. Lokasi GPS dan waktu dicatat saat memotret, lalu diperiksa lagi di server: foto maksimal 1 jam, akurasi GPS maksimal 100 m, pin laporan maksimal 50 m dari titik foto, dan radius konfirmasi 30 m diukur dari titik foto. Aturannya ada di `lib/domain/captureProof.ts` dan angkanya di `lib/domain/limits.ts`.
+  - `POST /reports` wajib membawa `capture_lat`, `capture_lng`, `capture_accuracy`, dan `capture_age_ms`. `POST /reports/:id/fix-confirmations` wajib membawa `capture_accuracy` dan `capture_age_ms`.
+  - Migrasi `0004_capture_proof` menambah kolom di `reports` dan `fix_confirmations`. Titik foto tidak ditampilkan ke publik, hanya waktu dan akurasinya.
+  - GPS palsu tetap mungkin, dan warga tanpa kamera atau GPS tidak bisa melapor.
+
+### Yang masih berbeda dari rencana (per 13 Desember 2026)
+
+- `ml/service` belum memeriksa header `X-Classify-Key`.
+- Klaim perbaikan petugas (`claim-fix`) belum menerima foto.
+- Tidak ada endpoint tolak laporan; moderator memakai `hide`.
+- 2FA admin belum dibuat.
+- Belum ada CI. Pengujian API berjalan lewat script (`db:check`, `db:write-check`, `db:staff-check`) yang dijalankan manual.
 
 ### Dampak hosting di Vercel
 
@@ -276,7 +292,57 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 - **Batas wilayah (`regions.boundary`) belum ada datanya.** Kolomnya sudah dibuat. Sampai datanya diimpor, daerah sebuah laporan ditentukan dari pusat daerah terdekat, sama seperti mock. Cara ini hanya untuk development: dengan 18 daerah, laporan dari luar daerah-daerah itu akan masuk ke daerah yang salah (lihat "Wajib sebelum rilis").
 - **Klasifikasi foto lewat backend** (`/api/classify` memanggil `CLASSIFY_URL` dari server). File model ML tidak ada di git, jadi saat development tanpa `CLASSIFY_URL` backend memakai classifier mock. Di produksi hal itu ditolak. Karena itu `lib/server` boleh memuat `lib/mock/classifier`, hanya lewat `await import()`. `npm run check:boundaries` tetap menolak impor `lib/mock` lain dari kode server.
 
+### Perubahan dari Fase 1 (API baca)
+
+- **Statistik daerah di `/stats/regions/:id`**, bukan `/regions/:id/stats`. Next.js tidak bisa punya folder `[id]` dan `[provinceId]` di level yang sama di bawah `app/api/regions/`.
+- **Fungsi metadata ada di `lib/api/metadata.ts`**, khusus server (`import "server-only"`), dan membaca database langsung. `check:boundaries` mengizinkan file itu mengimpor `lib/server`, dan hanya file server di `app/` yang boleh mengimpornya.
+- **Filter, urutan, leaderboard, statistik nasional, dan laporan terdekat ada di `lib/domain`** (`reportQuery.ts`, `leaderboard.ts`, `regions.ts`, `stats.ts`) dan dipakai bersama oleh mock dan server. SQL hanya menyaring kolom yang tersimpan lebih dulu. `npm run db:check` membandingkan hasil API dengan mock.
+- **Daftar provinsi dan daerah di mode database diurutkan menurut nama**, karena database tidak menyimpan urutan tetap seperti di `lib/mock/geo.ts`.
+- **`/regions/lookup` memakai `ST_Covers`**, karena `ST_Contains` tidak mendukung tipe `geography`. Selama batas wilayah belum diimpor, server memakai pusat terdekat, kecuali saat `VERCEL_ENV=production`. Di produksi, titik di luar batas wilayah dijawab `404 outside_coverage`.
+- **Response API tidak di-cache** (`Cache-Control: no-store`), karena laporan berisi field per perangkat. Cache bisa ditambah nanti untuk endpoint yang tidak bergantung pada perangkat.
+
+### Perubahan dari Fase 2 (API tulis)
+
+- **Foto diproses di server sebelum dianalisis atau disimpan** (`lib/server/photos.ts`). Jenis file dibaca dari isinya (JPEG, PNG, WebP), lalu foto didekode dan disimpan ulang sebagai JPEG maksimal 1600 px. Proses ini membuang EXIF (posisi GPS dan info HP) dan memutar foto sesuai orientasinya. Batas upload 4 MB, di bawah batas body Vercel 4,5 MB.
+- **HEIC ditolak dengan pesan yang jelas** (`415 heic_not_supported`), berisi cara mengirim JPG. HEIC yang bisa dibaca browser sudah dikompres jadi JPEG sebelum dikirim.
+- **Foto disimpan di disk lokal saat development** (`PHOTO_DIR`, default `.data/photos`) dan disajikan oleh `/api/photos/:name`. Nama filenya acak, jadi foto hanya bisa ditemukan lewat laporannya. Di Vercel, foto belum bisa disimpan (`503 storage_unavailable`). Vercel Blob dipasang bersama persiapan produksi.
+- **Produksi menolak semua foto warga** (`503 photos_disabled`), termasuk di `/api/classify`, sampai blur wajah dan plat nomor siap.
+- **Klasifikasi di server** (`lib/server/classify.ts`). `CLASSIFY_URL` menunjuk ke service ML, dan `CLASSIFY_KEY` dikirim sebagai header `X-Classify-Key`. Tanpa `CLASSIFY_URL`, development memakai classifier mock, sedangkan produksi menolak (`503 classifier_unavailable`). Laporan dan konfirmasi selalu dianalisis ulang saat dikirim, dan hasil dari browser tidak ikut dikirim.
+- **Rate limit disimpan di tabel `rate_limits`** dengan jendela tetap per jam. Hitungannya per hash perangkat dan per hash IP (HMAC dengan `DEVICE_SALT`), jadi IP tidak tersimpan. Angkanya ada di `RATE_LIMITS` (`lib/server/rateLimit.ts`). Jendela yang lebih tua dari sehari dihapus sambil jalan. IP dibaca dari `x-forwarded-for`, yang di Vercel diisi oleh platform.
+- **Endpoint tulis wajib membawa `X-Device-Id`** (`400 device_required`).
+- **Aturan bersama di `lib/domain`**: `newReport.ts` (jenis, keparahan, bahaya, dan nilai default laporan baru) dan `fixConfirmation.ts` (urutan pengecekan, penilaian foto, dan pesan). Mock dan server memakai fungsi yang sama.
+- **Aman dari dua request bersamaan.** Toggle dukungan mengunci baris laporan. Konfirmasi kedua dari perangkat yang sama ditolak constraint UNIQUE, dijawab `already_confirmed`, dan fotonya dihapus.
+- **`POST /reports` dari luar wilayah dijawab `422 outside_coverage`** (bukan 404 seperti `/regions/lookup`), dan hanya terjadi di produksi.
+- **Berbeda dari bagian 5 dan 6.** Server tidak menolak laporan duplikat, karena UI sudah menampilkan laporan terdekat sebelum kirim. Laporan dengan `needs_human_review` masih dihitung di statistik sampai antrean moderator ada di Fase 3. Sejak Fase 3, laporan itu tidak dihitung sampai diperiksa staf.
+
+### Perubahan dari Fase 3 (login dan dasbor staf)
+
+- **Undangan dan reset password tanpa email.** Admin menyalin link dari dasbor dan mengirimkannya sendiri. Admin pertama, dan link reset untuk admin yang lupa password, dibuat lewat script: `npm run staff:create-admin` dan `npm run staff:reset-link`. Halaman `/masuk/lupa` dan endpoint `forgot-password` tidak dibuat.
+- **Link sekali pakai dengan rahasia di fragment URL** (`/masuk/undangan#t=…`), supaya rahasianya tidak tercatat di log server dan tidak bocor lewat header `Referer`. Undangan berlaku 72 jam. Link reset berlaku 24 jam, bukan 1 jam, karena dikirim manual. Database hanya menyimpan SHA-256 dari rahasia link dan token sesi.
+- **Password memakai argon2id bawaan Node** (`crypto.argon2`, Node 24.7 ke atas), tanpa paket npm tambahan. `package.json` mengunci Node 24 lewat `engines`.
+- **Endpoint auth sedikit berbeda dari bagian 4.** Ganti password memakai `POST /api/auth/password` dengan `{ current_password, new_password }`. Ada tambahan `POST /api/auth/invite` (membaca isi undangan), `DELETE /api/admin/invites/:id`, `POST /api/admin/users/:id/reset-link`, dan `GET /api/admin/audit-log`. Endpoint kerja staf ada di `/api/staff/...`. Daftar lengkapnya di catatan Fase 3 ([`backend-notes.md`](backend-notes.md)).
+- **Batas login**: 5 kali gagal per 15 menit untuk satu email dari satu jaringan, ditambah 50 kali gagal per 15 menit per jaringan. Hitungannya disimpan di tabel `rate_limits`. Setiap percobaan dihitung secara atomik sebelum password diperiksa, lalu dikembalikan kalau passwordnya benar. Dengan begitu, request yang dikirim bersamaan tidak bisa melewati batas.
+- **Sesi sesuai bagian 4**, ditambah cookie penanda `al_staff` tanpa rahasia, supaya browser warga tidak memanggil `/api/auth/me`.
+- **Klaim perbaikan hanya oleh petugas**, admin dan moderator tidak. Tombol klaim ada di `/dasbor` dan di halaman laporan (`RepairActions`).
+- **Wilayah petugas** adalah pasangan daerah dan jenis jalan (tabel `user_scopes`). Laporan dengan jenis jalan `unknown` masuk ke semua wilayah di daerahnya.
+- **Laporan yang ditandai AI dan belum diperiksa staf tidak dihitung di statistik**, sampai diverifikasi moderator atau mulai diperbaiki petugas (`awaitsReview` di `lib/domain/staff.ts`).
+- **Skema**: tabel `users`, `sessions`, `user_scopes`, `auth_tokens`, dan `audit_log`, kolom `reports.claimed_by_user_id`, `fix_confirmations.reviewed_by` dan `reviewed_at`, serta constraint CHECK untuk `reports.hidden_reason` (migrasi `0003_staff_auth`).
+- **Log audit ditulis di transaksi yang sama dengan perubahannya** dan menyimpan IP staf. Akun staf dinonaktifkan, tidak dihapus.
+- **`db:reset` mempertahankan akun staf**, beserta sesi dan wilayahnya. Log audit ikut dikosongkan bersama laporan.
+- **2FA untuk admin belum dibuat.**
+
+### Perubahan dari Fase 5 (rute dan tempat)
+
+- **Geocoder: Photon** (`GEOCODER_URL`), dipasang sendiri di VPS yang sama dengan OSRM. Saat development, instance publik komoot boleh dipakai sesekali. Tanpa `GEOCODER_URL`, development mencari di preset tempat dan produksi menolak (`503`).
+- **Pencarian tempat di `GET /places?q=&lat=&lng=`**, dengan fungsi baru `searchPlaces` di `lib/api/route.ts` dan tipe baru `PlaceSearchResult`. `GET /places` tanpa `q` tetap mengembalikan preset untuk `getPlaces`. Kotak tempat di UI belum memakai pencarian; titik bebas dipilih lewat klik peta atau "Lokasi saya".
+- **OSRM dengan dua graf.** Graf mobil dipakai mobil apa adanya dan motor tanpa jalan tol (`exclude=toll`). Graf sepeda opsional (`ROUTING_BICYCLE_URL`); tanpa itu, sepeda memakai graf mobil tanpa tol dengan kecepatan 15 km/jam. Tanpa `ROUTING_URL`, development memakai garis rute tiruan dan produksi menolak (`503`). Karena itu `lib/server` juga boleh memuat `lib/mock/routeGeometry` lewat `await import()`.
+- **Logika buffer dan skor ada di `lib/domain/routeCheck.ts`**, dipakai mock dan server. Bobot dan rumus skornya tetap di `routeScore.ts`.
+- **Data OSM untuk development hanya DKI Jakarta** (`npm run osrm:prepare`), bukan Indonesia atau Jawa, supaya ringan. Cakupan untuk produksi diputuskan bersama ukuran VPS di Fase 6.
+- **Batas per jam**: cek rute 120 per perangkat dan 600 per jaringan, cari tempat 300 dan 1500. Daftar preset tidak dibatasi.
+
 ### Catatan untuk Fase 2 (upload foto)
+
+Diputuskan di Fase 2: batas upload di server 4 MB dengan pesan yang jelas, dan HEIC ditolak dengan pesan, belum dikonversi (lihat "Perubahan dari Fase 2" di atas). Catatan aslinya:
 
 - **HEIC (foto iPhone).** UI menerima HEIC, tetapi `sharp` versi bawaan npm umumnya tidak bisa membacanya karena codec HEVC tidak ikut dipaketkan. Server harus mengenali HEIC dari isi file (magic bytes), lalu mengonversinya ke JPEG (misalnya dengan decoder WASM) atau menolaknya dengan pesan yang jelas. Yang tidak boleh: gagal tanpa pesan, atau menyimpan file yang tidak bisa diproses.
 - **Batas body 4,5 MB di Vercel** (bawaan Vercel Functions), sedangkan batas foto di UI 10 MB (`MAX_PHOTO_BYTES`). Browser biasanya sudah mengompres foto ke JPEG maksimal 1600 px sebelum diunggah (`lib/utils/image.ts`), jadi hasilnya jauh di bawah 4,5 MB. Yang bisa lolos tanpa kompresi adalah HEIC yang tidak bisa didekode browser desktop. Ada dua pilihan:
@@ -289,5 +355,6 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
 
 - **Blur wajah dan plat nomor** sebelum foto warga disimpan di produksi. Sampai fitur ini ada, produksi tidak boleh menerima foto asli warga. Dikerjakan bersama tim lain; koordinasinya di luar dokumen ini.
 - **Data batas wilayah semua kabupaten/kota** diimpor ke `regions.boundary`, lalu daerah laporan ditentukan dengan batas itu (`ST_Covers`). Penentuan dari pusat terdekat tidak boleh dipakai di produksi.
+- **OSRM dan Photon di VPS**: datanya mencakup seluruh wilayah layanan, dan keduanya hanya bisa dipakai server AwasLubang, karena keduanya tidak punya login (lihat catatan Fase 5 di [`backend-notes.md`](backend-notes.md)).
 
 Setup development: [`backend-dev.md`](backend-dev.md). Catatan perkembangan per fase: [`backend-notes.md`](backend-notes.md).

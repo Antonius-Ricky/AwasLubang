@@ -73,7 +73,7 @@ def nms(boxes_xyxy: np.ndarray, scores: np.ndarray, iou_threshold: float) -> lis
 
 
 class Detector:
-    def __init__(self, onnx_path: str | Path, conf: float = 0.25, iou: float = 0.7, max_det: int = 300):
+    def __init__(self, onnx_path: str | Path, conf: float = 0.25, iou: float = 0.5, max_det: int = 300):
         self.conf, self.iou, self.max_det = conf, iou, max_det
         options = ort.SessionOptions()
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL

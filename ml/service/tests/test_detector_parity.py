@@ -1,6 +1,6 @@
 """Parity: ml/service/detector.py (pure ONNX Runtime) vs. Ultralytics on the same ONNX file.
 
-Needs ml/weights/detector.onnx and the RDD2022 test images. Skipped if either is missing.
+Needs the configured detector and the RDD2022 test images. Skipped if either is missing.
 Run from the repo root:  python -m unittest ml.service.tests.test_detector_parity -v
 """
 
@@ -8,11 +8,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-ONNX = ROOT / "ml/weights/detector.onnx"
+from ml.service.pipeline import load_config
+
+# The detector the service is configured to use (ml/configs/service.yaml).
+CFG = load_config(ROOT)
+ONNX = CFG["detector_onnx"]
 TEST_LIST = ROOT / "ml/data/rdd/test.txt"
 
 
-@unittest.skipUnless(ONNX.exists() and TEST_LIST.exists(), "needs detector.onnx and ml/data/rdd/test.txt")
+@unittest.skipUnless(ONNX.exists() and TEST_LIST.exists(), "needs the configured detector and ml/data/rdd/test.txt")
 class DetectorParity(unittest.TestCase):
     def test_matches_ultralytics(self):
         from PIL import Image
@@ -20,7 +24,8 @@ class DetectorParity(unittest.TestCase):
 
         from ml.service.detector import Detector
 
-        ours = Detector(ONNX)
+        # Same settings as the service (ml/configs/service.yaml).
+        ours = Detector(ONNX, conf=CFG["nms_conf"], iou=CFG["nms_iou"], max_det=CFG["max_det"])
         ref = YOLO(ONNX.as_posix(), task="detect")
         paths = [l.strip() for l in TEST_LIST.read_text().splitlines() if l.strip()]
         # A spread of countries and image sizes (Norway is 3650x2044, the rest square).
@@ -30,7 +35,7 @@ class DetectorParity(unittest.TestCase):
         for path in picks:
             with Image.open(path) as im:
                 mine = [b for b in ours.predict(im.convert("RGB")) if b.confidence >= 0.35]
-            r = ref.predict(path, conf=0.35, device="cpu", verbose=False)[0].boxes
+            r = ref.predict(path, conf=0.35, iou=CFG["nms_iou"], device="cpu", verbose=False)[0].boxes
             theirs = sorted(zip(r.cls.tolist(), r.conf.tolist(), r.xyxyn.tolist()), key=lambda t: -t[1])
             with self.subTest(Path(path).name):
                 self.assertEqual(len(mine), len(theirs))

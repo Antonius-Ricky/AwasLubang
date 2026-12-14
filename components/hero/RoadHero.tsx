@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { CAR_SHAPES } from "./carShapes";
 import {
+  CAR_ENTER,
+  FIRE_PUFFS,
   FRONT_WHEEL_X,
   GROUND_Y,
   M_CENTER,
@@ -106,16 +109,26 @@ function Wheel({ r = WHEEL_R, rim = 12 }: { r?: number; rim?: number }) {
   );
 }
 
-/** 12-point comic burst polygon. */
-function starPoints(outer: number, inner: number, n = 12) {
-  return Array.from({ length: n * 2 }, (_, i) => {
-    const r = i % 2 === 0 ? outer : inner * (0.85 + ((i * 37) % 10) / 40);
-    const a = (Math.PI * i) / n - Math.PI / 2;
-    return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
-  }).join(" ");
+/** Pothole drawn for rx=38, centred on 0,0 and scaled per loop. */
+function Pothole() {
+  return (
+    <>
+      <path
+        d="M-46 0 Q-44 -11 -20 -12 Q0 -14 22 -11 Q46 -9 45 1 Q44 11 18 12 Q-4 14 -26 11 Q-47 9 -46 0 Z"
+        fill="#1a1b1f"
+      />
+      <ellipse cx="0" cy="1" rx="38" ry="8" fill="#0B0C0E" />
+      <path d="M-20 6 Q0 9 22 5" stroke="#34353b" strokeWidth="1.5" fill="none" />
+      <path
+        d="M-46 0 l-14 -4 l-8 3 M45 1 l12 5 l10 -2 M-10 -13 l-4 -8 M14 12 l5 8"
+        stroke="#0B0C0E"
+        strokeWidth="2"
+        fill="none"
+        strokeLinecap="round"
+      />
+    </>
+  );
 }
-const BURST_OUTER = starPoints(95, 58);
-const BURST_INNER = starPoints(62, 34);
 
 /* ------------------------------------------------------------------
    Imperative frame application (no React re-render per frame)
@@ -123,7 +136,8 @@ const BURST_INNER = starPoints(62, 34);
 type ElMap = Record<string, SVGElement | HTMLElement | null>;
 
 const tf = {
-  hole: (f: Frame) => `translate(${f.holeX.toFixed(2)} ${GROUND_Y + 2}) scale(${f.holeScale.toFixed(3)} 1)`,
+  hole: (x: number, scale: number) => `translate(${x.toFixed(2)} ${GROUND_Y + 2}) scale(${scale.toFixed(3)} 1)`,
+  point: ([x, y]: readonly [number, number]) => `translate(${x} ${y})`,
   wheel: (x: number, y: number, rot: number) => `translate(${x} ${y.toFixed(2)}) rotate(${rot.toFixed(1)})`,
 };
 
@@ -131,23 +145,42 @@ function setAttr(m: ElMap, key: string, attr: string, value: string) {
   m[key]?.setAttribute(attr, value);
 }
 
+/** Swaps the body style. Runs once per loop, not per frame. */
+function applyShape(m: ElMap, index: number) {
+  const car = m.car;
+  const shape = CAR_SHAPES[index];
+  if (!car || !shape || car.getAttribute("data-shape") === String(index)) return;
+  car.setAttribute("data-shape", String(index));
+  setAttr(m, "shell", "d", shape.body);
+  setAttr(m, "glass", "d", shape.glass);
+  setAttr(m, "lines", "d", shape.lines);
+  setAttr(m, "handles", "d", shape.handles);
+  setAttr(m, "dark", "d", shape.dark);
+  setAttr(m, "cargo", "d", shape.cargo);
+  setAttr(m, "mirror", "transform", tf.point(shape.mirror));
+  setAttr(m, "driver", "transform", tf.point(shape.driver));
+}
+
 function applyFrame(m: ElMap, f: Frame, cfg: LoopConfig) {
   setAttr(m, "shake", "transform", `translate(${f.shakeX.toFixed(2)} ${f.shakeY.toFixed(2)})`);
   setAttr(m, "dash", "stroke-dashoffset", f.dashOffset.toFixed(2));
   setAttr(m, "tile", "transform", `translate(${(-f.tileOffset).toFixed(2)} 0)`);
   setAttr(m, "sky", "transform", `translate(${(-f.skyOffset).toFixed(2)} 0)`);
-  setAttr(m, "hole", "transform", tf.hole(f));
+  setAttr(m, "hole", "transform", tf.hole(f.holeX, f.holeScale));
+  setAttr(m, "trail", "transform", tf.hole(f.trailX, f.trailScale));
 
   // Car scene
   setAttr(m, "car", "display", f.car ? "inline" : "none");
   if (f.car) {
     const c = f.car;
+    applyShape(m, cfg.shape);
     setAttr(m, "car", "transform", `translate(${c.x.toFixed(2)} ${GROUND_Y})`);
     (m.car as SVGElement | null)?.style.setProperty("--car", cfg.color);
     setAttr(m, "body", "transform", `translate(0 ${c.bodyY.toFixed(2)}) rotate(${c.pitch.toFixed(3)} 120 -50)`);
     setAttr(m, "frontWheel", "transform", tf.wheel(FRONT_WHEEL_X, -WHEEL_R + c.frontDrop, c.wheelRot));
     setAttr(m, "rearWheel", "transform", tf.wheel(REAR_WHEEL_X, -WHEEL_R + c.rearDrop, c.wheelRot));
     setAttr(m, "damage", "opacity", c.damage.toFixed(3));
+    setAttr(m, "beam", "opacity", (0.11 * (1 - c.damage)).toFixed(3));
   }
 
   // Motorcycle scene
@@ -173,9 +206,16 @@ function applyFrame(m: ElMap, f: Frame, cfg: LoopConfig) {
     setAttr(m, "wreck", "opacity", o.wreckOpacity.toFixed(3));
     setAttr(m, "flames", "transform", `translate(0 -28) scale(1 ${o.flame.toFixed(3)}) translate(0 28)`);
     setAttr(m, "boom", "transform", `translate(${o.boomX.toFixed(2)} ${o.boomY.toFixed(2)})`);
-    setAttr(m, "flash", "opacity", (o.flash * 0.7).toFixed(3));
-    setAttr(m, "burst", "transform", `scale(${o.burstScale.toFixed(3)})`);
-    setAttr(m, "burst", "opacity", o.burstOpacity.toFixed(3));
+    setAttr(m, "ring", "r", o.ringR.toFixed(1));
+    setAttr(m, "ring", "opacity", o.ringOpacity.toFixed(3));
+    o.fire.forEach((p, i) => {
+      const el = m[`f${i}`];
+      el?.setAttribute("cx", p.x.toFixed(1));
+      el?.setAttribute("cy", p.y.toFixed(1));
+      el?.setAttribute("r", p.r.toFixed(1));
+      el?.setAttribute("opacity", p.opacity.toFixed(3));
+    });
+    setAttr(m, "flash", "opacity", o.flash.toFixed(3));
     o.smoke.forEach((p, i) => {
       const el = m[`s${i}`];
       el?.setAttribute("cx", p.x.toFixed(1));
@@ -221,7 +261,9 @@ export function RoadHero({ className = "" }: { className?: string }) {
     let raf = 0;
     let running = false;
     let last: number | null = null;
-    let t = 0;
+    // Start with the car already in place: it matches the server-rendered frame,
+    // so hydration does not make the car vanish and drive in again.
+    let t = CAR_ENTER;
     let baseDist = 0; // world distance travelled in all previous loops
     let loopIndex = 0;
     let cfg = makeLoop(0);
@@ -285,7 +327,7 @@ export function RoadHero({ className = "" }: { className?: string }) {
     }
 
     setReducedMotion(mq.matches);
-    if (!mq.matches) applyFrame(m, computeFrame(cfg, 0, 0), cfg); // start with the car off-screen left
+    if (!mq.matches) applyFrame(m, computeFrame(cfg, t, 0), cfg);
     mq.addEventListener("change", onMotion);
     document.addEventListener("visibilitychange", onVisibility);
     if (rootRef.current) io.observe(rootRef.current);
@@ -311,6 +353,7 @@ export function RoadHero({ className = "" }: { className?: string }) {
   // Initial markup = static damaged-car frame (SSR, no-JS and reduced-motion users).
   const f = STATIC_FRAME;
   const c = f.car!;
+  const shape = CAR_SHAPES[STATIC_LOOP.shape]!;
 
   return (
     <figure ref={rootRef} className={`relative w-full overflow-hidden bg-asphalt ${className}`}>
@@ -321,6 +364,19 @@ export function RoadHero({ className = "" }: { className?: string }) {
         aria-hidden="true"
         focusable="false"
       >
+        <defs>
+          <radialGradient id="hero-fire">
+            <stop offset="0" stopColor="#FFF4CC" />
+            <stop offset="0.35" stopColor="#F5B800" />
+            <stop offset="0.7" stopColor="#C2571B" stopOpacity="0.95" />
+            <stop offset="1" stopColor="#C2571B" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="hero-flash">
+            <stop offset="0" stopColor="#FFF4CC" stopOpacity="0.9" />
+            <stop offset="1" stopColor="#F5B800" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
         <g ref={bind("shake")}>
           <rect x="-20" y="-20" width={VB_W + 40} height={VB_H + 40} fill="var(--black)" />
 
@@ -361,21 +417,12 @@ export function RoadHero({ className = "" }: { className?: string }) {
             strokeDashoffset={f.dashOffset}
           />
 
-          {/* Pothole (drawn for rx=38, scaled per loop) */}
-          <g ref={bind("hole")} transform={tf.hole(f)}>
-            <path
-              d="M-46 0 Q-44 -11 -20 -12 Q0 -14 22 -11 Q46 -9 45 1 Q44 11 18 12 Q-4 14 -26 11 Q-47 9 -46 0 Z"
-              fill="#1a1b1f"
-            />
-            <ellipse cx="0" cy="1" rx="38" ry="8" fill="#0B0C0E" />
-            <path d="M-20 6 Q0 9 22 5" stroke="#34353b" strokeWidth="1.5" fill="none" />
-            <path
-              d="M-46 0 l-14 -4 l-8 3 M45 1 l12 5 l10 -2 M-10 -13 l-4 -8 M14 12 l5 8"
-              stroke="#0B0C0E"
-              strokeWidth="2"
-              fill="none"
-              strokeLinecap="round"
-            />
+          {/* Potholes: the one ahead, and the previous one leaving the frame */}
+          <g ref={bind("trail")} transform={tf.hole(f.trailX, f.trailScale)}>
+            <Pothole />
+          </g>
+          <g ref={bind("hole")} transform={tf.hole(f.holeX, f.holeScale)}>
+            <Pothole />
           </g>
 
           {/* ================= CAR SCENE ================= */}
@@ -384,35 +431,39 @@ export function RoadHero({ className = "" }: { className?: string }) {
             transform={`translate(${c.x} ${GROUND_Y})`}
             style={{ "--car": STATIC_LOOP.color } as CSSProperties}
           >
-            <ellipse cx="120" cy="3" rx="122" ry="6" fill="#000" opacity="0.55" />
+            <ellipse cx="128" cy="3" rx="126" ry="6" fill="#000" opacity="0.55" />
 
             <g ref={bind("body")} transform={`translate(0 ${c.bodyY}) rotate(${c.pitch} 120 -50)`}>
-              {/* Body shell with wheel arches */}
-              <path
-                d="M6 -26 L6 -50 Q8 -60 22 -62 L62 -64 L92 -96 Q96 -100 104 -100 L160 -100 Q168 -100 172 -95 L198 -66 L226 -60 Q238 -57 238 -46 L238 -26 Q238 -22 234 -22 L214 -22 A24 24 0 0 0 166 -22 L74 -22 A24 24 0 0 0 26 -22 L10 -22 Q6 -22 6 -26 Z"
-                fill="var(--car)"
-                stroke="#0B0C0E"
-                strokeWidth="2"
-              />
-              <path d="M80 -67 L100 -91 L130 -91 L130 -67 Z" fill="#0B0C0E" opacity="0.88" />
-              <path d="M136 -91 L164 -91 L188 -67 L136 -67 Z" fill="#0B0C0E" opacity="0.88" />
-              <path d="M104 -88 L114 -88 L100 -70 L92 -70 Z" fill="#EBEAE5" opacity="0.14" />
-              <rect x="10" y="-48" width="226" height="3" fill="#0B0C0E" opacity="0.18" />
-              <path d="M133 -64 L133 -28" stroke="#0B0C0E" strokeWidth="1.5" opacity="0.4" />
-              <rect x="112" y="-58" width="12" height="3" rx="1" fill="#0B0C0E" opacity="0.5" />
-              <rect x="146" y="-58" width="12" height="3" rx="1" fill="#0B0C0E" opacity="0.5" />
-              <rect x="226" y="-55" width="11" height="8" rx="2" fill="#FFF4CC" stroke="#0B0C0E" strokeWidth="1.5" />
-              <rect x="5" y="-52" width="7" height="9" rx="1.5" fill="var(--yellow)" stroke="#0B0C0E" strokeWidth="1.5" />
-              <rect x="228" y="-33" width="13" height="8" rx="1.5" fill="#1d1e22" />
-              <rect x="1" y="-33" width="12" height="8" rx="1.5" fill="#1d1e22" />
+              {/* Headlight beam: goes out when the lamp breaks */}
+              <path ref={bind("beam")} d="M245 -52 L420 -38 L420 4 L245 -44 Z" fill="#FFF4CC" opacity="0" />
+              <path ref={bind("shell")} d={shape.body} fill="var(--car)" stroke="#0B0C0E" strokeWidth="2" />
+              <path ref={bind("glass")} d={shape.glass} fill="#0B0C0E" opacity="0.88" />
+              <path ref={bind("dark")} d={shape.dark} fill="#1d1e22" />
+              {/* Truck-bed cargo, or the passenger inside the angkot's open door */}
+              <path ref={bind("cargo")} d={shape.cargo} fill="#5c5d61" />
+              <g ref={bind("driver")} transform={tf.point(shape.driver)} fill="#9D9F9C">
+                <path d="M-9 11 Q-9 2 -1 2 Q7 2 7 11 Z" />
+                <circle cx="0" cy="-3" r="6" />
+                <path d="M4 -5 L9 -2 L4 0 Z" />
+              </g>
+              <path ref={bind("lines")} d={shape.lines} stroke="#0B0C0E" strokeWidth="1.8" fill="none" opacity="0.45" />
+              <path ref={bind("handles")} d={shape.handles} fill="#0B0C0E" opacity="0.55" />
+              <g ref={bind("mirror")} transform={tf.point(shape.mirror)}>
+                <path d="M0 0 h7 q4 0 4 4 v4 h-11 z" fill="var(--car)" stroke="#0B0C0E" strokeWidth="1.5" />
+              </g>
+              <rect x="235" y="-53" width="11" height="9" rx="2" fill="#FFF4CC" stroke="#0B0C0E" strokeWidth="1.5" />
+              {/* Tail light: deep orange, since red is reserved for danger states */}
+              <rect x="9" y="-57" width="6" height="12" rx="1.5" fill="#C2571B" stroke="#0B0C0E" strokeWidth="1.5" />
+              <rect x="236" y="-32" width="14" height="8" rx="2" fill="#1d1e22" />
+              <rect x="6" y="-32" width="12" height="8" rx="2" fill="#1d1e22" />
 
               {/* Damage: appears after impact */}
               <g ref={bind("damage")} opacity={c.damage}>
                 <path d="M196 -54 Q206 -49 200 -40 Q211 -45 217 -38" stroke="#0B0C0E" strokeWidth="2.2" fill="none" opacity="0.75" />
                 <path d="M199 -52 Q207 -48 203 -42" stroke="#0B0C0E" strokeWidth="5" fill="none" opacity="0.18" />
-                <rect x="226" y="-55" width="11" height="8" rx="2" fill="#9D9F9C" stroke="#0B0C0E" strokeWidth="1.5" />
-                <path d="M228 -54 L231.5 -51 L229.5 -48 M231.5 -51 L236 -53 M231.5 -51 L235 -48" stroke="#0B0C0E" strokeWidth="1" fill="none" />
-                <rect x="228" y="-31" width="13" height="8" rx="1.5" fill="#34353b" transform="rotate(7 228 -31)" />
+                <rect x="235" y="-53" width="11" height="9" rx="2" fill="#9D9F9C" stroke="#0B0C0E" strokeWidth="1.5" />
+                <path d="M237 -52 L240.5 -49 L238.5 -46 M240.5 -49 L245 -51 M240.5 -49 L244 -46" stroke="#0B0C0E" strokeWidth="1" fill="none" />
+                <rect x="236" y="-30" width="14" height="8" rx="2" fill="#34353b" transform="rotate(7 236 -30)" />
               </g>
             </g>
 
@@ -465,26 +516,17 @@ export function RoadHero({ className = "" }: { className?: string }) {
               </g>
             </g>
 
-            {/* Explosion: smoke, flash, comic burst */}
+            {/* Explosion: smoke behind, then flash, shockwave and fireball */}
             {SMOKE_PUFFS.map((p, i) => (
               <circle key={i} ref={bind(`s${i}`)} cx="0" cy="0" r="0" fill={p.shade} opacity="0" />
             ))}
             <g ref={bind("boom")}>
-              <circle ref={bind("flash")} r="150" fill="var(--ivory)" opacity="0" />
-              <g ref={bind("burst")} opacity="0">
-                <polygon points={BURST_OUTER} fill="var(--yellow)" stroke="#0B0C0E" strokeWidth="4" strokeLinejoin="round" />
-                <polygon points={BURST_INNER} fill="var(--ivory)" />
-                <text
-                  x="0"
-                  y="12"
-                  textAnchor="middle"
-                  fill="#0B0C0E"
-                  style={{ font: "800 38px var(--font-display)", letterSpacing: "0.02em" }}
-                >
-                  DUAR!
-                </text>
-              </g>
+              <circle ref={bind("flash")} r="190" fill="url(#hero-flash)" opacity="0" />
+              <circle ref={bind("ring")} r="24" fill="none" stroke="#FFF4CC" strokeWidth="3" opacity="0" />
             </g>
+            {FIRE_PUFFS.map((_, i) => (
+              <circle key={i} ref={bind(`f${i}`)} cx="0" cy="0" r="0" fill="url(#hero-fire)" opacity="0" />
+            ))}
 
             {/* Rider: thrown clear, lands dazed but in one piece */}
             <g ref={bind("rider")}>
@@ -549,7 +591,7 @@ export function RoadHero({ className = "" }: { className?: string }) {
 
       <figcaption className="sr-only">
         Ilustrasi bergantian: sebuah mobil menghantam lubang di jalan aspal yang retak hingga lampu depannya retak,
-        lalu sebuah sepeda motor terjungkal karena lubang yang sama dan pengendaranya terlempar. Satu lubang, satu
+        lalu sebuah sepeda motor terjungkal karena lubang yang sama, meledak, dan pengendaranya terlempar. Satu lubang, satu
         kerusakan, satu kecelakaan.
       </figcaption>
 

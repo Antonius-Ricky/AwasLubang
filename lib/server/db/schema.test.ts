@@ -43,7 +43,7 @@ describe("database schema", () => {
         expect(listed, `${constraint} must list the column's enum values`).toEqual([...allowed]);
       }
     }
-    expect(enumColumns).toBe(11);
+    expect(enumColumns).toBe(16);
   });
 
   it("matches the latest migration snapshot (tables, columns and CHECK constraints)", () => {

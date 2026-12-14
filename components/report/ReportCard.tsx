@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CaptureStamp, formatReportStamp } from "./CaptureStamp";
 import type { ReactNode } from "react";
 import type { Report } from "@/lib/types";
 import { AUTHORITY_LABEL, DAMAGE_LABEL, DURATION_LABEL, LANE_LABEL } from "@/lib/labels";
@@ -79,6 +80,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
               Hasil foto ditinjau manual
             </span>
           )}
+          {r.captured_at && <CaptureStamp>{formatReportStamp(r.captured_at, r.capture_accuracy_m)}</CaptureStamp>}
         </div>
       )}
 

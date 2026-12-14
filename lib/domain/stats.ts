@@ -1,11 +1,14 @@
-import type { Report, ReportSummary, RegionStats, TrendPoint } from "@/lib/types";
+import type { NationalStats, Report, ReportSummary, RegionStats, TrendPoint } from "@/lib/types";
 import { DAY_MS, daysBetween, daysSince } from "@/lib/utils/days";
 import { countsAsOpen } from "./repairStatus";
+import { awaitsReview } from "./staff";
 
 /**
  * Aggregations shared by region pages, leaderboard and national counters.
  * Only citizen-confirmed repairs ("repaired") count as repaired; claimed and
- * disputed reports count as open.
+ * disputed reports count as open. Reports the classifier flagged that no staff
+ * member has looked at yet (awaitsReview in staff.ts) are left out until a
+ * moderator verifies them.
  */
 
 export const summarize = (r: Report): ReportSummary => ({
@@ -32,7 +35,8 @@ function repairedBy(reports: Report[], at: number): number {
   return reports.filter((r) => r.status === "repaired" && r.fixed_at && Date.parse(r.fixed_at) <= at).length;
 }
 
-export function computeStats(regionId: string, reports: Report[], now = Date.now()): RegionStats {
+export function computeStats(regionId: string, all: Report[], now = Date.now()): RegionStats {
+  const reports = all.filter((r) => !awaitsReview(r));
   const open = reports.filter((r) => countsAsOpen(r.status));
   const openDays = open.map((r) => daysSince(r.reported_at, now));
   const collective = openDays.reduce((s, d) => s + d, 0);
@@ -63,6 +67,16 @@ export function computeStats(regionId: string, reports: Report[], now = Date.now
     collective_open_days: collective,
     change_30d: openAt(reports, now) - openAt(reports, now - 30 * DAY_MS),
     trend,
+  };
+}
+
+/** Country-wide figures (home page counters): region stats without the per-region fields. */
+export function computeNationalStats(reports: Report[], now = Date.now()): NationalStats {
+  const { region_id: _r, change_30d: _c, trend: _t, oldest_open_report, ...rest } = computeStats("national", reports, now);
+  const oldest = oldest_open_report ? reports.find((r) => r.id === oldest_open_report.id) : undefined;
+  return {
+    ...rest,
+    oldest_open_report: oldest_open_report ? { ...oldest_open_report, region_name: oldest?.region_name ?? "" } : null,
   };
 }
 

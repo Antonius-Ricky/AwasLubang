@@ -1,10 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
-import type { Report } from "@/lib/types";
+import { useEffect, useRef, useState } from "react";
+import type { Report, StaffUser } from "@/lib/types";
 import { USE_MOCK } from "@/lib/config";
+import { getMe, mayBeStaff } from "@/lib/api/auth";
 import { claimOfficialFix, getReportById, resetDemoData } from "@/lib/api/reports";
+import { claimRepair } from "@/lib/api/staff";
 import { resetDeviceIdForDemo } from "@/lib/device";
+import { REQUIRED_CONFIRMATIONS } from "@/lib/domain/repairStatus";
+import { canClaimFix } from "@/lib/domain/staff";
 import { STATUS_LABEL } from "@/lib/labels";
 import { useReportStore } from "@/lib/state/reportStore";
 import { useSupportStore } from "@/lib/state/supportStore";
@@ -14,17 +18,46 @@ import { FixConfirmationDialog, type FixDialogHandle } from "./FixConfirmationDi
  * Entry point for citizen fix confirmation, plus the DEV-ONLY tools needed to
  * walk through the lifecycle from a single browser (agency claim, become a
  * new device, reset). Status changes are announced via aria-live.
+ *
+ * With a database, a logged-in petugas whose scope covers the report also gets
+ * the agency claim here (the same claim as in /dasbor; the server checks the
+ * scope again). Citizens never see it: it needs a staff session.
  */
 export function RepairActions({ report }: { report: Report }) {
   const dialog = useRef<FixDialogHandle>(null);
   const put = useReportStore((s) => s.put);
   const [announce, setAnnounce] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [staff, setStaff] = useState<StaffUser | null>(null);
+  const [staffError, setStaffError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!mayBeStaff()) return;
+    let alive = true;
+    getMe()
+      .then((me) => alive && setStaff(me))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const update = (next: Report) => {
     put(next);
     if (next.status !== report.status) setAnnounce(`Status laporan sekarang: ${STATUS_LABEL[next.status]}.`);
   };
+
+  async function staffClaim() {
+    setBusy("staff-claim");
+    setStaffError(null);
+    try {
+      update(await claimRepair(report.id));
+    } catch (e) {
+      setStaffError(e instanceof Error ? e.message : "Klaim gagal. Coba lagi.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function devClaim() {
     setBusy("claim");
@@ -79,6 +112,28 @@ export function RepairActions({ report }: { report: Report }) {
       )}
 
       <FixConfirmationDialog ref={dialog} report={report} onUpdated={update} />
+
+      {staff && canClaimFix(staff, report) && (
+        <div className="rounded-sign border border-line bg-surface p-3">
+          <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-signal">Petugas dinas · {staff.name}</p>
+          <button
+            type="button"
+            onClick={staffClaim}
+            disabled={busy !== null}
+            className="mt-2 inline-flex h-10 items-center rounded-sign border-2 border-ivory px-3 font-display font-bold uppercase text-ivory hover:border-signal hover:text-signal disabled:opacity-50"
+          >
+            {busy === "staff-claim" ? "Mengklaim…" : "Klaim selesai diperbaiki"}
+          </button>
+          <p className="mt-2 text-xs text-muted">
+            Status menjadi &quot;Klaim Diperbaiki&quot;. Baru &quot;Diperbaiki&quot; setelah {REQUIRED_CONFIRMATIONS} warga mengonfirmasi dengan foto.
+          </p>
+          {staffError && (
+            <p role="alert" className="mt-2 text-sm text-ivory">
+              {staffError}
+            </p>
+          )}
+        </div>
+      )}
 
       {USE_MOCK && (
         <div className="rounded-sign border-2 border-dashed border-muted p-3">

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   doublePrecision,
@@ -13,18 +14,21 @@ import {
   unique,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { ClassificationResult } from "@/lib/types";
+import type { ClassificationResult, StaffScope } from "@/lib/types";
 import {
   BASE_LIFECYCLE_STATUSES,
   CITIZEN_VERDICTS,
   DAMAGE_TYPES,
   DANGER_LEVELS,
   DURATION_ESTIMATES,
+  HIDE_REASONS,
   LANE_POSITIONS,
   REGION_KINDS,
   REPAIR_VERDICTS,
   ROAD_AUTHORITIES,
+  SCOPE_AUTHORITIES,
   SEVERITIES,
+  STAFF_ROLES,
 } from "@/lib/domain/enums";
 
 /**
@@ -102,6 +106,8 @@ export const reports = pgTable(
     verifiedAt: ts("verified_at"),
     repairStartedAt: ts("repair_started_at"),
     officialFixClaimedAt: ts("official_fix_claimed_at"),
+    /** The petugas who claimed the repair. Null for seed claims. */
+    claimedByUserId: text("claimed_by_user_id").references((): AnyPgColumn => users.id),
     /** Storage key, or an absolute path/URL for seed photos (e.g. /mock/pothole-1.svg). Also the "before" photo. */
     photoKey: text("photo_key").notNull(),
     durationEstimate: text("duration_estimate", { enum: DURATION_ESTIMATES }),
@@ -117,8 +123,18 @@ export const reports = pgTable(
     deviceHash: text("device_hash"),
     /** Denormalised count of `upvotes` rows, maintained by a database trigger. */
     upvotes: integer("upvotes").notNull().default(0),
+    /** A moderator hid the whole report. */
     hiddenAt: ts("hidden_at"),
-    hiddenReason: text("hidden_reason"),
+    hiddenReason: text("hidden_reason", { enum: HIDE_REASONS }),
+    /**
+     * Capture proof (lib/domain/captureProof.ts): when and where the in-app
+     * camera took the photo. Server time (receive time minus the age the
+     * browser sent). Null for seed reports and reports made before it existed.
+     */
+    capturedAt: ts("captured_at"),
+    captureLat: doublePrecision("capture_lat"),
+    captureLng: doublePrecision("capture_lng"),
+    captureAccuracyM: integer("capture_accuracy_m"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
@@ -135,6 +151,7 @@ export const reports = pgTable(
     enumCheck("reports", t.durationEstimate, DURATION_ESTIMATES),
     enumCheck("reports", t.lanePosition, LANE_POSITIONS),
     enumCheck("reports", t.roadAuthority, ROAD_AUTHORITIES),
+    enumCheck("reports", t.hiddenReason, HIDE_REASONS),
   ],
 );
 
@@ -163,11 +180,17 @@ export const fixConfirmations = pgTable(
     verdict: text("verdict", { enum: CITIZEN_VERDICTS }).notNull(),
     /** What the classifier saw in the after photo. */
     photoVerdict: text("photo_verdict", { enum: REPAIR_VERDICTS }).notNull(),
-    /** Where the citizen stood (checked against FIX_CONFIRM_RADIUS_M). Null for seed rows. */
+    /** Where the citizen stood: the capture point of the after photo (checked against FIX_CONFIRM_RADIUS_M). Null for seed rows. */
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
+    /** When the in-app camera took the after photo (server time), and its GPS accuracy (lib/domain/captureProof.ts). */
+    capturedAt: ts("captured_at"),
+    captureAccuracyM: integer("capture_accuracy_m"),
     /** none = counts; pending = waits for a moderator; accepted = counts; rejected = ignored. */
     reviewStatus: text("review_status", { enum: REVIEW_STATUSES }).notNull().default("none"),
+    /** The moderator who accepted or rejected it, and when. */
+    reviewedBy: text("reviewed_by").references((): AnyPgColumn => users.id),
+    reviewedAt: ts("reviewed_at"),
     /** Server-side classification of the after photo, kept for audit. Null for seed rows. */
     classification: jsonb("classification").$type<ClassificationResult>(),
     modelVersion: text("model_version"),
@@ -184,6 +207,142 @@ export const fixConfirmations = pgTable(
   ],
 );
 
+/**
+ * Requests counted per hour for the anonymous write endpoints (lib/server/rateLimit.ts).
+ * `key_hash` is the HMAC of a device id or of an IP address, never the raw value.
+ * Rows older than a day are deleted as new ones come in.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    /** "<action>:device" or "<action>:network", e.g. "report:network". */
+    bucket: text("bucket").notNull(),
+    keyHash: text("key_hash").notNull(),
+    windowStart: ts("window_start").notNull(),
+    hits: integer("hits").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: "rate_limits_pkey", columns: [t.bucket, t.keyHash, t.windowStart] }),
+    index("rate_limits_window_start_idx").on(t.windowStart),
+  ],
+);
+
+/* ------------------------------------------------------------------
+   Staff login (docs/backend-plan.md, sections 3 and 4). Citizens never log in.
+------------------------------------------------------------------- */
+
+/** Staff accounts. No public sign-up: accounts come from invitations (auth_tokens). */
+export const users = pgTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    /** Trimmed and lowercase (normalizeEmail in lib/domain/staff.ts). */
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    /** argon2id in PHC form (lib/server/passwords.ts). */
+    passwordHash: text("password_hash").notNull(),
+    role: text("role", { enum: STAFF_ROLES }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    lastLoginAt: ts("last_login_at"),
+    passwordChangedAt: ts("password_changed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("users_email_unique").on(t.email),
+    check("users_email_lowercase_check", sql`${t.email} = lower(${t.email})`),
+    enumCheck("users", t.role, STAFF_ROLES),
+  ],
+);
+
+/** Work area of a petugas: reports in this region on roads of this authority. */
+export const userScopes = pgTable(
+  "user_scopes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    regionId: text("region_id")
+      .notNull()
+      .references(() => regions.id),
+    roadAuthority: text("road_authority", { enum: SCOPE_AUTHORITIES }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "user_scopes_pkey", columns: [t.userId, t.regionId, t.roadAuthority] }),
+    enumCheck("user_scopes", t.roadAuthority, SCOPE_AUTHORITIES),
+  ],
+);
+
+/**
+ * Login sessions. The browser holds a random token in the al_session cookie;
+ * only its SHA-256 is stored, so a copy of this table cannot be used to log in.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    /** Slides forward with use (7 days), never past created_at + 30 days. */
+    expiresAt: ts("expires_at").notNull(),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+  },
+  (t) => [unique("sessions_token_hash_unique").on(t.tokenHash), index("sessions_user_idx").on(t.userId)],
+);
+
+export const AUTH_TOKEN_PURPOSES = ["invite", "reset_password"] as const;
+export type AuthTokenPurpose = (typeof AUTH_TOKEN_PURPOSES)[number];
+
+/** One-time links: invitations (72 hours) and password resets (24 hours). Only the token's SHA-256 is stored. */
+export const authTokens = pgTable(
+  "auth_tokens",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    purpose: text("purpose", { enum: AUTH_TOKEN_PURPOSES }).notNull(),
+    /** Invitation: the address the new account gets. Reset: the account's address. */
+    email: text("email").notNull(),
+    /** Reset: the account. Null for invitations (the account does not exist yet). */
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** Invitation only: the account's role and, for a petugas, scopes. */
+    role: text("role", { enum: STAFF_ROLES }),
+    scopes: jsonb("scopes").$type<StaffScope[]>(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [
+    unique("auth_tokens_token_hash_unique").on(t.tokenHash),
+    index("auth_tokens_email_idx").on(t.email),
+    enumCheck("auth_tokens", t.purpose, AUTH_TOKEN_PURPOSES),
+    enumCheck("auth_tokens", t.role, STAFF_ROLES),
+    check("auth_tokens_invite_role_check", sql`${t.purpose} <> 'invite' OR ${t.role} IS NOT NULL`),
+    check("auth_tokens_reset_user_check", sql`${t.purpose} <> 'reset_password' OR ${t.userId} IS NOT NULL`),
+  ],
+);
+
+/** Every staff action (lib/domain/staff.ts AUDIT_ACTIONS). user_id is null for command-line scripts. */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: text("user_id").references(() => users.id),
+    action: text("action").notNull(),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    ip: text("ip"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("audit_log_created_at_idx").on(t.createdAt), index("audit_log_target_idx").on(t.targetType, t.targetId)],
+);
+
 export type ProvinceRow = typeof provinces.$inferSelect;
 export type RegionRow = typeof regions.$inferSelect;
 export type ReportRow = typeof reports.$inferSelect;
@@ -192,3 +351,8 @@ export type UpvoteRow = typeof upvotes.$inferSelect;
 export type NewUpvoteRow = typeof upvotes.$inferInsert;
 export type FixConfirmationRow = typeof fixConfirmations.$inferSelect;
 export type NewFixConfirmationRow = typeof fixConfirmations.$inferInsert;
+export type UserRow = typeof users.$inferSelect;
+export type UserScopeRow = typeof userScopes.$inferSelect;
+export type SessionRow = typeof sessions.$inferSelect;
+export type AuthTokenRow = typeof authTokens.$inferSelect;
+export type AuditLogRow = typeof auditLog.$inferSelect;
