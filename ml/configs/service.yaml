@@ -19,6 +19,10 @@ max_det: 300
 # returned classes (notebook 03 on the v2 test set: 0.55 for most classes, 0.60 for transverse cracks).
 trust_confidence: 0.60
 
+# One detection at or above this confidence vouches for the whole photo: weaker boxes beside it
+# (0.35-0.60) no longer flag it for review. A strong box already proves the damage is real.
+auto_accept_confidence: 0.80
+
 # Classes trained but never returned: id 3 is a mix of repair patches, faded markings and manholes.
 hidden_classes: [other_corruption]
 

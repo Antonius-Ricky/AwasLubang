@@ -45,6 +45,7 @@ class Pipeline:
         self.gate = RoadGate(cfg["gate_config"]) if load_gate else None
         self.hidden = set(cfg["hidden_classes"])
         self.trust = cfg["trust_confidence"]
+        self.auto_accept = cfg["auto_accept_confidence"]
         self.repair_clear = cfg["repair_clear_confidence"]
 
     # -- result builders -------------------------------------------------
@@ -100,10 +101,12 @@ class Pipeline:
         # Base severity only: the accident / unlit bump is applied by the app at submit time.
         derived = derive_severity_and_danger(kept)
 
-        # Review when the gate is unsure, when any kept detection is in the weak band,
-        # or when nothing was found at all (the detector misses ~46% of pothole photos,
-        # so "no detections" must not silently become "minor").
-        weak = any(d["confidence"] < self.trust for d in kept)
+        # Review when the gate is unsure, when any kept detection is in the weak band
+        # (unless one detection is strong enough to vouch for the photo), or when nothing
+        # was found at all (the detector misses many pothole photos, so "no detections"
+        # must not silently become "minor").
+        strong = any(d["confidence"] >= self.auto_accept for d in kept)
+        weak = not strong and any(d["confidence"] < self.trust for d in kept)
         result = {
             "is_road": True,
             "road_confidence": road_confidence,

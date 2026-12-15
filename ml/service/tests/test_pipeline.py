@@ -71,6 +71,15 @@ class ReportContext(unittest.TestCase):
         self.assertEqual(r["severity"], "moderate")  # counts toward severity
         self.assertTrue(r["needs_human_review"])     # but a human checks it
 
+    def test_strong_detection_vouches_for_weak_ones_beside_it(self):
+        r = pipeline([pothole(0.82), pothole(0.39), pothole(0.5)]).classify(IMAGE)
+        self.assertEqual(len(r["detections"]), 3)
+        self.assertFalse(r["needs_human_review"])
+
+    def test_mid_band_detection_does_not_vouch(self):
+        r = pipeline([pothole(0.7), pothole(0.4)]).classify(IMAGE)
+        self.assertTrue(r["needs_human_review"])
+
     def test_detection_below_min_confidence_is_dropped(self):
         r = pipeline([pothole(0.30)]).classify(IMAGE)
         self.assertEqual(r["detections"], [])

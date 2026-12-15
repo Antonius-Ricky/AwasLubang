@@ -7,9 +7,9 @@ export function AnalyzingNotice({ previewUrl, label = "Menganalisis foto…" }: 
   return (
     <div role="status" aria-live="polite" className="overflow-hidden rounded-sign border border-line bg-surface">
       {previewUrl && (
-        <div className="relative aspect-[4/3] bg-asphalt">
+        <div className="relative bg-asphalt">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={previewUrl} alt="" className="h-full w-full object-cover opacity-60" />
+          <img src={previewUrl} alt="" className="block h-auto w-full opacity-60" />
           <span aria-hidden="true" className="scan-line absolute inset-x-0 h-1 bg-signal" />
         </div>
       )}
@@ -48,12 +48,16 @@ export function RejectionNotice({ message, onRetry }: { message: string; onRetry
 /** Result card for an accepted damage photo. */
 export function ClassificationResultCard({ result, previewUrl }: { result: ClassificationResult; previewUrl?: string }) {
   const primary = result.detections[0];
+  // Nothing found: say so plainly. The report is still accepted and reviewed, because the
+  // detector misses many real potholes (worst on distant shots).
+  const nothingFound = !primary && !result.repair_verdict;
   return (
     <div role="status" aria-live="polite" className="overflow-hidden rounded-sign border border-line bg-surface">
       {previewUrl && (
-        <div className="relative aspect-[4/3] bg-asphalt">
+        <div className="relative bg-asphalt">
+          {/* Whole photo at its own shape, so the detection boxes (fractions of the photo) line up. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={previewUrl} alt="Foto yang kamu unggah" className="h-full w-full object-cover" />
+          <img src={previewUrl} alt="Foto yang kamu unggah" className="block h-auto w-full" />
           {result.detections.map((d, i) => (
             <span
               key={i}
@@ -69,26 +73,35 @@ export function ClassificationResultCard({ result, previewUrl }: { result: Class
         </div>
       )}
       <div className="space-y-3 p-4">
-        <p className="font-display text-xl font-bold uppercase text-ivory">
-          <span aria-hidden="true" className="text-signal">✓ </span>
-          Terdeteksi: {primary ? DAMAGE_LABEL[primary.type] : "kerusakan jalan"}
-        </p>
+        {nothingFound ? (
+          <p className="font-display text-xl font-bold uppercase text-ivory">Tidak ada kerusakan terdeteksi</p>
+        ) : (
+          <p className="font-display text-xl font-bold uppercase text-ivory">
+            <span aria-hidden="true" className="text-signal">✓ </span>
+            Terdeteksi: {primary ? DAMAGE_LABEL[primary.type] : "kerusakan jalan"}
+          </p>
+        )}
         <dl className="grid grid-cols-3 gap-2 text-sm">
           <div>
             <dt className="text-muted">Jenis</dt>
-            <dd className="text-ivory">{primary ? DAMAGE_LABEL[primary.type] : "Belum jelas"}</dd>
+            <dd className="text-ivory">{primary ? DAMAGE_LABEL[primary.type] : nothingFound ? "Tidak ada" : "Belum jelas"}</dd>
           </div>
           <div>
             <dt className="text-muted">Keparahan</dt>
-            <dd className="text-ivory">{SEVERITY_LABEL[result.severity]}</dd>
+            <dd className="text-ivory">{nothingFound ? "–" : SEVERITY_LABEL[result.severity]}</dd>
           </div>
           <div>
             <dt className="text-muted">Keyakinan jalan</dt>
             <dd className="font-mono text-ivory">{Math.round(result.road_confidence * 100)}%</dd>
           </div>
         </dl>
-        <DangerBadge level={result.danger_level} />
-        {result.needs_human_review && (
+        {!nothingFound && <DangerBadge level={result.danger_level} />}
+        {nothingFound ? (
+          <p className="rounded-sign border border-dashed border-signal p-2 text-sm text-ivory">
+            Jalan di foto ini tampak baik. Kalau kamu yakin ada kerusakan yang terlewat, laporanmu tetap diterima dan akan
+            ditinjau manual.
+          </p>
+        ) : result.needs_human_review && (
           <p className="rounded-sign border border-dashed border-signal p-2 text-sm text-ivory">
             Hasilnya belum meyakinkan, jadi laporanmu tetap diterima dan akan ditinjau manual. Tidak ada yang ditolak hanya
             karena ragu.

@@ -39,6 +39,18 @@ Foto diambil langsung dengan kamera di aplikasi, dengan waktu dan lokasi GPS ter
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/lapor-1-kamera.jpg" alt="Kamera di dalam aplikasi" width="260"> | <img src="docs/screenshots/lapor-2-hasil-analisis.jpg" alt="Hasil deteksi lubang" width="260"> | <img src="docs/screenshots/lapor-3-lokasi.jpg" alt="Pin lokasi di peta" width="260"> |
 
+#### Contoh: model AI memindai foto
+
+Tangkapan layar dari layanan ML yang berjalan lokal (detektor v2 + gerbang jalan CLIP), bukan classifier tiruan. Kalau satu lubang terdeteksi dengan keyakinan 80% atau lebih, laporan langsung diterima tanpa tinjauan manual. Kalau tidak ada kerusakan yang ditemukan, aplikasi mengatakannya terus terang, tetapi laporan tetap diterima dan ditinjau manual karena detektor masih bisa melewatkan lubang. Foto hanya ditolak kalau jelas bukan jalan.
+
+| 1. Sedang memindai | 2. Lubang terdeteksi | 3. Jalan dalam kondisi baik |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/model-1-memindai.jpg" alt="Layar memindai foto dengan garis pindai" width="260"> | <img src="docs/screenshots/model-2-lubang.jpg" alt="Empat lubang terdeteksi, yang terkuat 82%, keparahan parah" width="260"> | <img src="docs/screenshots/model-3-jalan-baik.jpg" alt="Tidak ada kerusakan terdeteksi pada jalan mulus" width="260"> |
+
+| 4. Bukan jalan: foto ditolak |
+|:---:|
+| <img src="docs/screenshots/model-4-ditolak.jpg" alt="Foto lubang wastafel ditolak karena bukan jalan" width="260"> |
+
 ### Peta laporan
 
 Semua laporan di peta, bisa disaring menurut tingkat bahaya, jenis kerusakan, dan status.

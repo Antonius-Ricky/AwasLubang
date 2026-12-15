@@ -62,13 +62,16 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
     const close = () => dialogRef.current?.close();
     const titleId = `fix-title-${report.id}`;
 
-    async function onPhoto(file: File | undefined, capture: CaptureFix) {
+    // Show the analyzing state first; GPS (dev picker), compression and the model run behind it.
+    async function onPhoto(file: File | undefined, captureOrPending: CaptureFix | Promise<CaptureFix>) {
       if (!file) return;
       const invalid = validatePhoto(file);
       if (invalid) return setPhoto({ kind: "error", message: invalid });
-      const compressed = await compressImage(file);
-      const previewUrl = URL.createObjectURL(compressed);
-      setPhoto({ kind: "working", previewUrl });
+      const originalUrl = URL.createObjectURL(file);
+      setPhoto({ kind: "working", previewUrl: originalUrl });
+      const [capture, compressed] = await Promise.all([captureOrPending, compressImage(file)]);
+      const previewUrl = compressed === file ? originalUrl : URL.createObjectURL(compressed);
+      if (previewUrl !== originalUrl) URL.revokeObjectURL(originalUrl);
       try {
         const res = await classifyPhoto(compressed, "fix_confirmation");
         if (!res.is_road) setPhoto({ kind: "rejected", message: res.rejection_reason ?? "Foto ini tidak terdeteksi sebagai jalan" });
@@ -168,9 +171,9 @@ export const FixConfirmationDialog = forwardRef<FixDialogHandle, { report: Repor
                           className="sr-only"
                           tabIndex={-1}
                           aria-hidden="true"
-                          onChange={async (e) => {
+                          onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) void onPhoto(f, await devCaptureFix());
+                            if (f) void onPhoto(f, devCaptureFix());
                           }}
                         />
                         <button

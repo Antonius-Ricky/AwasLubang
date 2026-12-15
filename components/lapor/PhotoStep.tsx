@@ -32,17 +32,21 @@ export function PhotoStep({
   const [sizeNote, setSizeNote] = useState<string | null>(null);
   const devFileRef = useRef<HTMLInputElement>(null);
 
-  async function handle(file: File, capture: CaptureFix) {
+  // `capture` may still be pending (the dev picker waits for GPS): the analyzing screen shows
+  // first, so the slow steps (GPS, compression, model) all happen behind the loading state.
+  async function handle(file: File, captureOrPending: CaptureFix | Promise<CaptureFix>) {
     const invalid = validatePhoto(file);
     if (invalid) {
       setPhase({ kind: "error", message: invalid });
       return;
     }
-    const compressed = await compressImage(file);
-    setSizeNote(compressed !== file ? `Dikompres: ${formatBytes(file.size)} → ${formatBytes(compressed.size)}` : null);
-    const previewUrl = URL.createObjectURL(compressed);
-    setPhase({ kind: "working", previewUrl });
+    const originalUrl = URL.createObjectURL(file);
+    setPhase({ kind: "working", previewUrl: originalUrl });
     onAccepted(null);
+    const [capture, compressed] = await Promise.all([captureOrPending, compressImage(file)]);
+    setSizeNote(compressed !== file ? `Dikompres: ${formatBytes(file.size)} → ${formatBytes(compressed.size)}` : null);
+    const previewUrl = compressed === file ? originalUrl : URL.createObjectURL(compressed);
+    if (previewUrl !== originalUrl) URL.revokeObjectURL(originalUrl);
     try {
       const result = await classifyPhoto(compressed, "report");
       if (!result.is_road) {
@@ -62,9 +66,9 @@ export function PhotoStep({
     onAccepted(null);
   };
 
-  const onDevFile = async (files: FileList | null) => {
+  const onDevFile = (files: FileList | null) => {
     const f = files?.[0];
-    if (f) void handle(f, await devCaptureFix());
+    if (f) void handle(f, devCaptureFix());
   };
 
   return (
@@ -105,7 +109,7 @@ export function PhotoStep({
       {phase.kind === "rejected" && (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={phase.previewUrl} alt="Foto yang ditolak" className="aspect-[4/3] w-full rounded-sign object-cover opacity-50" />
+          <img src={phase.previewUrl} alt="Foto yang ditolak" className="block h-auto w-full rounded-sign opacity-50" />
           <RejectionNotice message={phase.message} onRetry={pickAgain} />
         </>
       )}
