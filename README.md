@@ -47,9 +47,9 @@ Tangkapan layar dari layanan ML yang berjalan lokal (detektor v2 + gerbang jalan
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/model-1-memindai.jpg" alt="Layar memindai foto dengan garis pindai" width="260"> | <img src="docs/screenshots/model-2-lubang.jpg" alt="Empat lubang terdeteksi, yang terkuat 82%, keparahan parah" width="260"> | <img src="docs/screenshots/model-3-jalan-baik.jpg" alt="Tidak ada kerusakan terdeteksi pada jalan mulus" width="260"> |
 
-| 4. Bukan jalan: foto ditolak |
-|:---:|
-| <img src="docs/screenshots/model-4-ditolak.jpg" alt="Foto lubang wastafel ditolak karena bukan jalan" width="260"> |
+| 4. Bukan jalan: foto ditolak | 5. Lanjut: tandai lokasi | 6. Lanjut: detail |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/model-4-ditolak.jpg" alt="Foto lubang wastafel ditolak karena bukan jalan" width="260"> | <img src="docs/screenshots/model-5-lokasi.jpg" alt="Pin lokasi terkunci ke titik foto di Kota Jakarta Pusat" width="260"> | <img src="docs/screenshots/model-6-detail.jpg" alt="Formulir detail laporan: umur kerusakan, kecelakaan, penerangan, posisi, jenis jalan, catatan" width="260"> |
 
 ### Peta laporan
 
