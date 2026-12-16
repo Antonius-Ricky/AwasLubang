@@ -51,6 +51,16 @@ Tangkapan layar dari layanan ML yang berjalan lokal (detektor v2 + gerbang jalan
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/model-4-ditolak.jpg" alt="Foto lubang wastafel ditolak karena bukan jalan" width="260"> | <img src="docs/screenshots/model-5-lokasi.jpg" alt="Pin lokasi terkunci ke titik foto di Kota Jakarta Pusat" width="260"> | <img src="docs/screenshots/model-6-detail.jpg" alt="Formulir detail laporan: umur kerusakan, kecelakaan, penerangan, posisi, jenis jalan, catatan" width="260"> |
 
+#### Blur pelat nomor dan wajah (masih dikembangkan)
+
+Sebelum foto warga disimpan, pelat nomor ditutup dengan warna rata dan wajah dibuat kotak-kotak lalu diburamkan. Hanya foto yang sudah diburamkan yang disimpan. Kalau blur gagal, foto ditolak, bukan disimpan apa adanya. Tangkapan layar ini dari panel uji yang hanya muncul saat pengembangan, dengan layanan ML lokal. Blur belum terpasang di alur laporan.
+
+Modelnya masih tahap awal. Di foto ini, pelat depan dua sepeda motor terdekat belum tertutup. Pada uji dengan foto jalan Indonesia, model baru menemukan sekitar tiga dari empat pelat yang tingginya 15 piksel atau lebih, sedangkan targetnya 95%.
+
+<img src="docs/screenshots/blur-privasi.jpg" alt="Panel uji blur: foto asli dan hasil blur berdampingan, 2 pelat dan 5 wajah ditutup" width="800">
+
+<sub>Foto: detikcom.</sub>
+
 ### Peta laporan
 
 Semua laporan di peta, bisa disaring menurut tingkat bahaya, jenis kerusakan, dan status.
@@ -116,7 +126,7 @@ Model di folder [`ml/`](ml/) memeriksa apakah foto memang jalan, mendeteksi luba
 
 ## Status
 
-Masih dikembangkan dan **belum siap dipakai publik**. Yang masih kurang antara lain pengaburan wajah dan pelat nomor pada foto, penyimpanan foto di produksi, data batas wilayah, serta server untuk model dan rute.
+Masih dikembangkan dan **belum siap dipakai publik**. Yang masih kurang antara lain pengaburan wajah dan pelat nomor pada foto (sedang dikembangkan, belum terpasang di alur laporan), penyimpanan foto di produksi, data batas wilayah, serta server untuk model dan rute.
 
 ## Teknologi
 
@@ -141,4 +151,6 @@ Buka <http://localhost:3000>. Secara bawaan aplikasi memakai data contoh, jadi t
 
 - Data latih: [RDD2022](https://arxiv.org/abs/2209.08538) (Arya dkk., CC BY-SA 4.0), disalin dari [Kaggle](https://www.kaggle.com/datasets/aliabdelmenam/rdd-2022). Sumber tambahan beserta lisensinya ada di [`ml/README.md`](ml/README.md).
 - Detektor: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
+- Blur privasi: deteksi wajah dengan [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) dari OpenCV Zoo (MIT). Detektor pelat dilatih dengan foto jalan Indonesia yang dilabeli sendiri dan beberapa dataset pelat nomor publik.
+- Foto contoh blur: detikcom.
 - Peta: [OpenStreetMap](https://www.openstreetmap.org/copyright) lewat [OpenFreeMap](https://openfreemap.org).
