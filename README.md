@@ -124,13 +124,82 @@ Moderator meninjau laporan, admin mengundang staf, dan petugas dinas menandai pe
 
 Model di folder [`ml/`](ml/) memeriksa apakah foto memang jalan, mendeteksi lubang dan retakan, lalu memperkirakan keparahannya. Model ini belum sempurna: lubang yang kecil atau jauh sering terlewat, dan belum diuji pada foto malam atau jalan basah. Tanpa layanan model, aplikasi memakai classifier tiruan untuk pengembangan. Hasil pengujian ada di [`ml/detector-v2-report.md`](ml/detector-v2-report.md).
 
+### Dua model, bekerja berurutan
+
+Layanan analisis memakai Python dan FastAPI. Setiap foto melewati tahap berikut, dan AI hanya alat bantu awal: keputusan akhir tetap di tangan manusia.
+
+| Tahap | Apa | Asal modelnya |
+|---|---|---|
+| 1. Penyaring jalan | **CLIP ViT-B/32**: apakah ini foto jalan atau bukan? | **Pretrained** (bobot LAION-2B), dipakai tanpa dilatih ulang. Kami hanya menyusun daftar kalimat pembanding dan menyetel ambangnya |
+| 2. Detektor kerusakan | **YOLO26s** (640 px, dijalankan dengan ONNX Runtime): kotak lokasi, jenis, dan keyakinan | **Dilatih sendiri**: berangkat dari bobot COCO, lalu dilatih dengan data jalan (v2 melanjutkan v1) |
+| 3. Aturan keparahan | Menentukan keparahan dan tingkat bahaya dari hasil deteksi | Bukan model AI, melainkan aturan terbuka di `lib/domain/classification.ts` |
+| 4. Peninjauan | Menentukan perlu tidaknya moderator memeriksa | Aturan di `ml/configs/service.yaml` |
+
+**Penyaring jalan.** Foto ditolak hanya kalau CLIP yakin 97% atau lebih bahwa itu bukan jalan. Pada skor 50% sampai 97%, foto tetap diterima dan ditandai untuk ditinjau.
+
+**Kelas yang ditampilkan:** lubang, retak kulit buaya, retak memanjang, dan retak melintang. Satu kelas lagi ("kerusakan lain": tambalan, marka pudar, tutup selokan) ikut dilatih tetapi sengaja tidak pernah ditampilkan.
+
+**Keparahan dan bahaya** dihitung dari deteksi dengan keyakinan 0,35 ke atas:
+
+- **Berat:** 2 lubang atau lebih, atau 1 lubang yang menutup 12% luas foto atau lebih.
+- **Sedang:** 1 lubang, atau retak kulit buaya yang menutup 20% luas foto atau lebih.
+- **Ringan:** selain itu.
+- Tingkat bahaya rendah, sedang, dan tinggi mengikuti keparahan. Bahaya naik satu tingkat kalau warga menandai pernah ada kecelakaan, atau kalau ada lubang di tempat tanpa penerangan.
+
+Keparahan dihitung dari luas di foto, bukan dari kedalaman, jadi lubang di foto jarak dekat bisa tampak lebih parah dari aslinya.
+
+**Kapan laporan ditinjau manusia:** kalau CLIP ragu, kalau tidak ada deteksi sama sekali, atau kalau ada deteksi dengan keyakinan 0,35 sampai 0,60. Satu deteksi dengan keyakinan 0,80 atau lebih sudah cukup untuk meyakinkan foto, jadi deteksi lemah di sebelahnya tidak lagi memicu peninjauan.
+
+### Data pelatihan
+
+Detektor v2 dilatih dengan **32.145 gambar**, hasil gabungan empat sumber setelah dipisah untuk validasi dan uji lalu disaring (bukan penjumlahan mentah). Label kelas diselaraskan ke format kotak YOLO. CLIP tidak memakai data ini.
+
+| Sumber | Isi | Kegunaan |
+|---|---|---|
+| RDD2022 | Jalan dari Jepang, India, Norwegia, Ceko, AS, dan Tiongkok | Dasar pelatihan, dan pembanding agar kemampuan lama tidak hilang |
+| RDDC2024-ID | 9.048 gambar jalan Indonesia, kebanyakan dari sudut pandang motor | Menyesuaikan model dengan kondisi Indonesia |
+| PothRGBD | 1.000 foto lubang jarak dekat | Menambah contoh lubang yang difoto dari dekat, seperti foto warga |
+| IDANBARU | 717 foto lubang jarak dekat (minor, medium, major) | Sama, dan sebagian fotonya dipakai sebagai data uji |
+
+Lisensi tiap sumber ada di [`ml/README.md`](ml/README.md).
+
+### Hasil pengujian
+
+Angka berikut dari [`ml/detector-v2-report.md`](ml/detector-v2-report.md), memakai data uji yang tidak pernah dipakai untuk melatih. **mAP@0.5 bukan persentase akurasi biasa**: kotak baru dianggap benar kalau menimpa kotak label manusia minimal 50%, dan lubang yang terlewat maupun kotak palsu sama-sama menurunkan nilai (skala 0 sampai 1).
+
+| Data uji | Metrik | v1 | v2 |
+|---|---|---|---|
+| Jalan Indonesia (1.374 foto) | mAP@0.5 semua kelas | 0,094 | **0,216** |
+| Jalan Indonesia | mAP@0.5 lubang | 0,088 | **0,201** |
+| Lubang jarak dekat (215 foto) | mAP@0.5 lubang | 0,392 | **0,732** |
+| RDD2022 (5.381 foto) | mAP@0.5 semua kelas | 0,627 | 0,622 |
+| RDD2022 | mAP@0.5 lubang | 0,545 | 0,536 |
+
+Ukuran yang lebih mudah dibayangkan adalah berapa persen foto berlubang yang berhasil dikenali (minimal satu lubang dengan keyakinan 0,35 ke atas):
+
+| Data uji | v1 | v2 |
+|---|---|---|
+| Lubang jarak dekat | 43% | **93%** |
+| RDD2022 | 54,5% | 61,2% |
+| Jalan Indonesia | 17,2% | 16,8% (tidak membaik) |
+
+Hal yang perlu diperhatikan saat membaca angka ini:
+
+- **Hasil jarak dekat cenderung optimis.** Foto uji IDANBARU berasal dari sumber yang sama dengan sebagian foto latihnya (adegan berbeda), dan label tingkatnya sebagian besar diberi oleh skrip.
+- **Foto jalan Indonesia masih sulit.** Pada 184 dari 464 foto uji Indonesia yang berlubang, lubang terbesar kurang dari 1% luas gambar (video dari motor), dan label dataset itu kadang menyebut aspal rapuh, tambalan, atau tepi jalan rusak sebagai lubang.
+- **Keparahan tidak diprediksi model.** Kotak yang lebih baik membuat keparahan lebih baik, tetapi ambang 12% dan 20% adalah keputusan tim dan belum dikalibrasi dengan penilaian petugas lapangan.
+
+**Penyaring CLIP:** dari 5.381 foto jalan RDD2022, tidak ada yang salah ditolak. Dari 213 foto bukan jalan yang dikumpulkan sendiri (swafoto, makanan, ruangan, tangkapan layar, hewan, dokumen, dan sejenisnya), 93,9% ditolak. Jumlah 213 itu kecil, jadi angka ini perkiraan kasar.
+
+**Kecepatan dan memori:** sekitar 60 ms per foto untuk detektor dan sekitar 51 ms untuk CLIP di CPU laptop, dengan pemakaian memori sekitar 1,35 GB (sebagian besar oleh CLIP).
+
 ## Status
 
 Masih dikembangkan dan **belum siap dipakai publik**. Yang masih kurang antara lain pengaburan wajah dan pelat nomor pada foto (sedang dikembangkan, belum terpasang di alur laporan), penyimpanan foto di produksi, data batas wilayah, serta server untuk model dan rute.
 
 ## Teknologi
 
-Next.js 16, React 19, TypeScript, Tailwind CSS 4, MapLibre, PostgreSQL + PostGIS dengan Drizzle, OSRM untuk rute, serta Python (FastAPI, YOLO, CLIP) untuk analisis foto.
+Next.js 16, React 19, TypeScript, Tailwind CSS 4, MapLibre, PostgreSQL + PostGIS dengan Drizzle, OSRM untuk rute, serta Python (FastAPI, YOLO26s, CLIP ViT-B/32, ONNX Runtime) untuk analisis foto. Model dilatih dengan PyTorch dan Ultralytics.
 
 ## Menjalankan di komputer sendiri
 
@@ -150,7 +219,8 @@ Buka <http://localhost:3000>. Secara bawaan aplikasi memakai data contoh, jadi t
 ## Sumber data dan lisensi pihak ketiga
 
 - Data latih: [RDD2022](https://arxiv.org/abs/2209.08538) (Arya dkk., CC BY-SA 4.0), disalin dari [Kaggle](https://www.kaggle.com/datasets/aliabdelmenam/rdd-2022). Sumber tambahan beserta lisensinya ada di [`ml/README.md`](ml/README.md).
-- Detektor: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
+- Detektor: [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0). Karena lisensi ini, kode layanan ML harus tetap publik.
+- Penyaring jalan: CLIP ViT-B/32 lewat [OpenCLIP](https://github.com/mlfoundations/open_clip), bobot LAION-2B, dipakai tanpa pelatihan ulang.
 - Blur privasi: deteksi wajah dengan [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) dari OpenCV Zoo (MIT). Detektor pelat dilatih dengan foto jalan Indonesia yang dilabeli sendiri dan beberapa dataset pelat nomor publik.
 - Foto contoh blur: detikcom.
 - Peta: [OpenStreetMap](https://www.openstreetmap.org/copyright) lewat [OpenFreeMap](https://openfreemap.org).
