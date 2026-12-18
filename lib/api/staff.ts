@@ -41,6 +41,18 @@ export async function rejectFixConfirmation(id: string): Promise<Report> {
   return apiFetch<Report>(`/staff/fix-confirmations/${encodeURIComponent(id)}/reject`, { method: "POST" });
 }
 
+export async function approveRepair(id: string): Promise<Report> {
+  if (USE_MOCK) staffUnavailable();
+  // POST /staff/reports/:id/approve-repair
+  return apiFetch<Report>(`${reportPath(id)}/approve-repair`, { method: "POST" });
+}
+
+export async function rejectRepair(id: string): Promise<Report> {
+  if (USE_MOCK) staffUnavailable();
+  // POST /staff/reports/:id/reject-repair
+  return apiFetch<Report>(`${reportPath(id)}/reject-repair`, { method: "POST" });
+}
+
 /* Petugas (road agency) */
 
 /** Open reports in the logged-in petugas's scopes, most dangerous first. */

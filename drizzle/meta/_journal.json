@@ -36,6 +36,20 @@
       "when": 1797155108691,
       "tag": "0004_capture_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797618070432,
+      "tag": "0005_repair_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797618755237,
+      "tag": "0006_abuse_guards",
+      "breakpoints": true
     }
   ]
 }

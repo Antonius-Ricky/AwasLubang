@@ -7,7 +7,8 @@ import type { Report, StaffScope, StaffUser } from "@/lib/types";
  *
  *   admin      manages staff accounts and reads the audit log; moderates too
  *   moderator  the review queue: verifies or hides reports, accepts or rejects
- *              fix confirmations that wait for review
+ *              fix confirmations that wait for review, approves or rejects
+ *              repairs citizens confirmed without an agency claim
  *   petugas    reports inside their scopes: marks them "Dalam Perbaikan" and
  *              claims the repair. A claim never makes a report "Diperbaiki" by
  *              itself; that still takes 2 citizen confirmations (repairStatus.ts).
@@ -80,6 +81,8 @@ export function startRepairRefusal(report: Lifecycle): string | null {
       return "Laporan ini sudah ditandai dalam perbaikan.";
     case "repaired":
       return "Laporan ini sudah dikonfirmasi diperbaiki oleh warga.";
+    case "repair_reported":
+      return "Warga sudah melaporkan jalan ini diperbaiki. Klaim perbaikannya bila memang sudah diperbaiki.";
     default:
       return "Perbaikan laporan ini sudah diklaim.";
   }
@@ -96,6 +99,20 @@ export const canStartRepair = (u: StaffAccess, report: Place & Lifecycle) =>
  */
 export const awaitsReview = (r: Pick<Report, "status" | "needs_human_review">) => r.needs_human_review && r.status === "pending_verification";
 
+/**
+ * Staff confirmed the damage is real: a moderator verified the report, or a
+ * petugas started or claimed its repair (both also set verified_at). Only these
+ * reports rank regions on the leaderboard (leaderboard.ts) and carry the
+ * reporter's "causes accidents" and "unlit" answers in their danger level
+ * (newReport.ts). The public sees them with the "Terverifikasi" badge.
+ */
+export const isVerified = (r: Pick<Report, "verified_at">) => Boolean(r.verified_at);
+
+/** Why a moderator cannot approve or reject this report's repair now, or null when they can. */
+export function repairReviewRefusal(report: Lifecycle): string | null {
+  return report.status === "repair_reported" ? null : "Laporan ini tidak sedang menunggu verifikasi perbaikan.";
+}
+
 /** Everything a staff member does lands in the audit log under one of these. */
 export const AUDIT_ACTIONS = [
   "report.verify",
@@ -104,6 +121,8 @@ export const AUDIT_ACTIONS = [
   "report.claim_fix",
   "fix_confirmation.accept",
   "fix_confirmation.reject",
+  "report.approve_repair",
+  "report.reject_repair",
   "staff.invite",
   "staff.invite_revoke",
   "staff.join",

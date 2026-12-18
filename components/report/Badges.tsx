@@ -47,6 +47,22 @@ const STATUS_ICON: Partial<Record<ReportStatus, MarkerKind>> = {
   disputed: "disputed",
 };
 
+/**
+ * Staff confirmed the damage is real (lib/domain/staff.ts isVerified). Shown
+ * next to the status, which no longer says "Terverifikasi" once repair work
+ * starts. Only these reports rank regions on the leaderboard.
+ */
+export function VerifiedBadge() {
+  return (
+    <span className={`${base} border border-ivory text-ivory`}>
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M2 6.5l2.5 2.5L10 3.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      </svg>
+      Terverifikasi
+    </span>
+  );
+}
+
 export function StatusBadge({ status, stale = false }: { status: ReportStatus; stale?: boolean }) {
   const icon = STATUS_ICON[status];
   const tone =
@@ -54,7 +70,7 @@ export function StatusBadge({ status, stale = false }: { status: ReportStatus; s
       ? "bg-ivory text-asphalt"
       : status === "disputed"
         ? "border border-signal text-signal"
-        : status === "repair_claimed"
+        : status === "repair_claimed" || status === "repair_reported"
           ? "border border-dashed border-ivory text-ivory"
           : "border border-line text-ivory";
   return (

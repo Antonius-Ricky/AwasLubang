@@ -2,15 +2,18 @@ import { randomBytes } from "node:crypto";
 import type { Report } from "@/lib/types";
 import { NOT_ROAD_MESSAGE } from "@/lib/domain/classification";
 import { checkCaptureProof } from "@/lib/domain/captureProof";
+import { DUPLICATE_RADIUS_M } from "@/lib/domain/limits";
 import { newReportFields } from "@/lib/domain/newReport";
+import { DUPLICATE_MESSAGE, duplicateDecision, reviewReasons } from "@/lib/domain/reportHold";
 import { classifyPhoto } from "./classify";
 import { getDb } from "./db/client";
 import { reports, upvotes } from "./db/schema";
 import type { ReportForm } from "./forms";
 import { HttpError } from "./http";
-import { processPhoto, type UploadedPhoto } from "./photos";
+import { photoFingerprint, processPhoto, type UploadedPhoto } from "./photos";
 import { lookupRegion } from "./regions";
-import { getReport } from "./reports";
+import { deviceHasVerifiedReport, photoReusedElsewhere, regionReportsLastHour } from "./reportHold";
+import { findNearby, getReport } from "./reports";
 import { deletePhoto, savePhoto } from "./storage";
 
 /**
@@ -23,6 +26,9 @@ import { deletePhoto, savePhoto } from "./storage";
  * server's clock and the age the browser sent, never from the phone's clock. Type, severity, danger and defaults
  * come from lib/domain/newReport.ts, like the mock. A new report starts as
  * pending_verification, and the reporter counts as its first "Saya juga kena".
+ * The hold rules (lib/domain/reportHold.ts) refuse an unconfirmed duplicate and
+ * hold a suspicious report for a moderator: a new device, a flood in the
+ * region, a photo already sent from elsewhere, or a confirmed near-duplicate.
  * Rate limiting happens in the route, before any of this.
  */
 
@@ -46,7 +52,25 @@ export async function submitReport(input: ReportForm, photo: UploadedPhoto, devi
     throw e;
   });
 
-  const f = newReportFields(input, classification);
+  const type = newReportFields(input, classification).damage_type;
+  const nearby = await findNearby(input.lat, input.lng, type, DUPLICATE_RADIUS_M, null);
+  const duplicate = duplicateDecision(nearby.length, input.not_duplicate ?? false);
+  if (duplicate === "refuse") throw new HttpError(409, "duplicate", DUPLICATE_MESSAGE);
+
+  const [knownDevice, recentInRegion, photoDhash] = await Promise.all([
+    deviceHasVerifiedReport(device),
+    regionReportsLastHour(region.id),
+    photoFingerprint(jpeg),
+  ]);
+  const reasons = reviewReasons({
+    classifierUnsure: classification.needs_human_review,
+    nearDuplicate: duplicate === "hold",
+    deviceHasVerifiedReport: knownDevice,
+    regionReportsLastHour: recentInRegion,
+    photoReused: await photoReusedElsewhere(photoDhash, input),
+  });
+
+  const f = newReportFields(input, classification, reasons);
   const id = newReportId();
   const photoKey = await savePhoto(jpeg);
   try {
@@ -68,6 +92,8 @@ export async function submitReport(input: ReportForm, photo: UploadedPhoto, devi
         lanePosition: f.lane_position,
         roadAuthority: f.road_authority,
         needsHumanReview: f.needs_human_review,
+        reviewReasons: f.review_reasons,
+        photoDhash,
         classification,
         modelVersion,
         deviceHash: device,

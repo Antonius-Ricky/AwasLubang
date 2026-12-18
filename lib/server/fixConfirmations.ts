@@ -14,7 +14,8 @@ import { isUniqueViolation } from "./db/errors";
 import { fixConfirmations } from "./db/schema";
 import type { FixConfirmationForm } from "./forms";
 import { HttpError, notFound } from "./http";
-import { processPhoto, type UploadedPhoto } from "./photos";
+import { photoFingerprint, processPhoto, type UploadedPhoto } from "./photos";
+import { photoSeenBefore } from "./reportHold";
 import { getReport } from "./reports";
 import { deletePhoto, savePhoto } from "./storage";
 
@@ -54,7 +55,9 @@ export async function submitFixConfirmation(
   const notRoad = refuseNotRoad(classification);
   if (notRoad) return notRoad;
 
-  const judged = judgeFixConfirmation(classification, input.verdict);
+  // A photo already stored (any report or confirmation, the before photo too) is held for review.
+  const photoDhash = await photoFingerprint(jpeg);
+  const judged = judgeFixConfirmation(classification, input.verdict, await photoSeenBefore(photoDhash));
   const photoKey = await savePhoto(jpeg);
   try {
     await getDb()
@@ -73,6 +76,7 @@ export async function submitFixConfirmation(
         reviewStatus: judged.needs_human_review ? "pending" : "none",
         classification,
         modelVersion,
+        photoDhash,
       });
   } catch (e) {
     await deletePhoto(photoKey);

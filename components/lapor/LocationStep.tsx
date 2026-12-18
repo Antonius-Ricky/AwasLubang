@@ -10,7 +10,8 @@ import { LazyPinPicker, type LatLng, type PinPickerHandle } from "@/components/m
 import { ReportCard } from "@/components/report/ReportCard";
 import { useSupportStore } from "@/lib/state/supportStore";
 
-export type PlacedPin = { position: LatLng; accuracy: number | null; region: Region | null };
+/** `notDuplicate`: the citizen saw the open reports nearby and said this is a different hole (sent to the server). */
+export type PlacedPin = { position: LatLng; accuracy: number | null; region: Region | null; notDuplicate?: boolean };
 
 /**
  * The pin starts where the in-app camera took the photo and may be moved at
@@ -187,7 +188,14 @@ export function LocationStep({
           ) : (
             <p className="text-sm text-ivory">Tekan &quot;Saya juga kena&quot; pada laporan di atas kalau itu lubang yang sama.</p>
           )}
-          <button type="button" onClick={() => setIgnoreDupes(true)} className="text-sm text-muted underline underline-offset-4 hover:text-ivory">
+          <button
+            type="button"
+            onClick={() => {
+              setIgnoreDupes(true);
+              if (value) onChange({ ...value, notDuplicate: true });
+            }}
+            className="text-sm text-muted underline underline-offset-4 hover:text-ivory"
+          >
             Bukan yang sama. Tetap buat laporan baru
           </button>
         </section>

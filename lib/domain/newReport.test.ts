@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClassificationResult, Detection } from "@/lib/types";
 import { createReport } from "@/lib/mock/store";
-import { newReportFields, type NewReportInput } from "./newReport";
+import { newReportFields, verifiedDanger, type NewReportInput } from "./newReport";
 
 const pothole: Detection = { type: "pothole", confidence: 0.86, bbox: [0.3, 0.4, 0.3, 0.2] };
 const crack: Detection = { type: "longitudinal_crack", confidence: 0.78, bbox: [0.1, 0.45, 0.6, 0.08] };
@@ -31,10 +31,16 @@ describe("newReportFields", () => {
     expect(f).toMatchObject({ damage_type: "pothole", severity: "moderate", danger_level: "medium" });
   });
 
-  it("raises the danger for accidents, and for an unlit pothole (not an unlit crack)", () => {
-    expect(newReportFields(input({ causes_accidents: true }), classified([pothole])).danger_level).toBe("high");
-    expect(newReportFields(input({ is_lit: false }), classified([pothole])).danger_level).toBe("high");
-    expect(newReportFields(input({ is_lit: false }), classified([crack])).danger_level).toBe("low");
+  it("ignores the reporter's accident and lighting answers until the report is verified", () => {
+    expect(newReportFields(input({ causes_accidents: true }), classified([pothole])).danger_level).toBe("medium");
+    expect(newReportFields(input({ is_lit: false }), classified([pothole])).danger_level).toBe("medium");
+  });
+
+  it("once verified, raises the danger for accidents, and for an unlit pothole (not an unlit crack)", () => {
+    expect(verifiedDanger([pothole], input({ causes_accidents: true }))).toBe("high");
+    expect(verifiedDanger([pothole], input({ is_lit: false }))).toBe("high");
+    expect(verifiedDanger([crack], input({ is_lit: false }))).toBe("low");
+    expect(verifiedDanger([pothole], input())).toBe("medium");
   });
 
   it("files a photo without detections as a minor pothole", () => {

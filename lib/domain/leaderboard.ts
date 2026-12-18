@@ -1,12 +1,16 @@
 import type { Leaderboard, LeaderboardQuery, LeaderboardRow, Region, RegionStats, Report } from "@/lib/types";
 import { DEFAULT_MIN_REPORTS } from "./limits";
+import { isVerified } from "./staff";
 import { computeStats } from "./stats";
 
 /**
  * Wall of Shame/Fame, shared by the mock and the server.
  *   sorotan (worst first): most open, longest avg days open, lowest repair rate
  *   teladan (best first):  the reverse
- * Regions with fewer than `minReports` total reports are listed separately,
+ * Only verified reports count here (staff.ts isVerified): a region's rank
+ * cannot be moved by reports nobody has checked, real or made up. Region
+ * pages and national counters still show unverified reports.
+ * Regions with fewer than `minReports` verified reports are listed separately,
  * most reports first. Ties are broken by region name, so the order never
  * depends on the order regions came in.
  */
@@ -17,6 +21,7 @@ export function buildLeaderboard(regions: Region[], reports: Report[], q: Leader
 
   const byRegion = new Map<string, Report[]>();
   for (const r of reports) {
+    if (!isVerified(r)) continue;
     const list = byRegion.get(r.region_id);
     if (list) list.push(r);
     else byRegion.set(r.region_id, [r]);

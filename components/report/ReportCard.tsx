@@ -11,7 +11,8 @@ import { StatusTimeline } from "./StatusTimeline";
 import { RepairProgress } from "./RepairProgress";
 import { BeforeAfterSlider } from "./BeforeAfterSlider";
 import { ShareActions } from "./ShareActions";
-import { DamageBadge, DangerBadge, StatusBadge } from "./Badges";
+import { isVerified } from "@/lib/domain/staff";
+import { DamageBadge, DangerBadge, StatusBadge, VerifiedBadge } from "./Badges";
 
 type Props = {
   report: Report;
@@ -48,6 +49,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
           </H>
           <p className="truncate text-xs text-muted">{r.region_name}</p>
           <div className="flex flex-wrap gap-1.5">
+            {isVerified(r) && <VerifiedBadge />}
             <DangerBadge level={r.danger_level} />
             {r.status !== "verified" && r.status !== "pending_verification" && <StatusBadge status={r.status} stale={r.claim_stale} />}
           </div>
@@ -59,6 +61,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
   }
 
   const repaired = r.status === "repaired";
+  const verified = isVerified(r);
 
   return (
     <article className={`overflow-hidden rounded-sign border border-line bg-surface ${className}`} aria-labelledby={`rc-${r.id}`}>
@@ -77,7 +80,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
           <img src={r.photo_url} alt={alt} width={800} height={600} loading="lazy" decoding="async" className="h-full w-full object-cover" />
           {r.needs_human_review && (
             <span className="absolute left-2 top-2 rounded-sign bg-asphalt px-2 py-1 font-mono text-[11px] uppercase text-ivory">
-              Hasil foto ditinjau manual
+              {r.review_reasons?.some((x) => x !== "classifier") ? "Menunggu tinjauan moderator" : "Hasil foto ditinjau manual"}
             </span>
           )}
           {r.captured_at && <CaptureStamp>{formatReportStamp(r.captured_at, r.capture_accuracy_m)}</CaptureStamp>}
@@ -88,6 +91,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
         <header className="space-y-2">
           <div className="flex flex-wrap gap-1.5">
             <StatusBadge status={r.status} stale={r.claim_stale} />
+            {isVerified(r) && r.status !== "verified" && <VerifiedBadge />}
             <DangerBadge level={r.danger_level} />
             <DamageBadge type={r.damage_type} severity={r.severity} />
           </div>
@@ -109,6 +113,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
             {r.is_lit ? "Ada lampu jalan" : (
               <>
                 <span aria-hidden="true" className="text-signal">◐ </span>Gelap saat malam
+                {!verified && <Unchecked />}
               </>
             )}
           </Fact>
@@ -116,6 +121,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
             {r.causes_accidents ? (
               <>
                 <span aria-hidden="true" className="text-danger">▲ </span>Pernah menyebabkan kecelakaan
+                {!verified && <Unchecked />}
               </>
             ) : (
               "Tidak dilaporkan"
@@ -138,7 +144,7 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
           <p className="text-sm text-muted">
             {repaired
               ? "Perbaikan dikonfirmasi 2 warga berbeda dengan foto sesudah dari lokasi."
-              : 'Status "Diperbaiki" butuh 2 warga berbeda yang mengirim foto sesudah dari lokasi. Klaim instansi saja tidak cukup.'}
+              : 'Status "Diperbaiki" butuh 2 warga berbeda yang mengirim foto sesudah dari lokasi, ditambah klaim instansi atau persetujuan moderator. Klaim instansi saja tidak cukup.'}
           </p>
           <RepairProgress report={r} />
           {repairAction}
@@ -155,6 +161,11 @@ export function ReportCard({ report: r, variant = "full", headingLevel = 2, repa
       </div>
     </article>
   );
+}
+
+/** The reporter's own answer: it raises the danger level only after staff verify the report (lib/domain/newReport.ts). */
+function Unchecked() {
+  return <span className="block text-xs text-muted">Menurut pelapor, belum diverifikasi</span>;
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

@@ -45,3 +45,17 @@ export const MAX_CAPTURE_ACCURACY_M = 100;
 
 /** The report pin may be moved at most this far from where the photo was taken (you stand a few metres from the hole). */
 export const MAX_PIN_FROM_CAPTURE_M = 50;
+
+/**
+ * More reports than this in one region within an hour hold every further one
+ * for a moderator (lib/domain/reportHold.ts): a sudden flood is more likely a
+ * campaign than a pothole season. Held reports are still published.
+ */
+export const REGION_BURST_REPORTS_PER_HOUR = 15;
+
+/**
+ * Two photo fingerprints (64-bit dHash, lib/server/photos.ts) at most this many
+ * bits apart count as the same photo. Small on purpose: different photos of
+ * similar asphalt must not match, and a match only holds a report for review.
+ */
+export const PHOTO_MATCH_MAX_BITS = 4;

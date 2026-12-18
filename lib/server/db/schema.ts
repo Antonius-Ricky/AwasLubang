@@ -14,7 +14,7 @@ import {
   unique,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { ClassificationResult, StaffScope } from "@/lib/types";
+import type { ClassificationResult, ReviewReason, StaffScope } from "@/lib/types";
 import {
   BASE_LIFECYCLE_STATUSES,
   CITIZEN_VERDICTS,
@@ -108,6 +108,12 @@ export const reports = pgTable(
     officialFixClaimedAt: ts("official_fix_claimed_at"),
     /** The petugas who claimed the repair. Null for seed claims. */
     claimedByUserId: text("claimed_by_user_id").references((): AnyPgColumn => users.id),
+    /**
+     * A moderator approved a repair that 2 citizens confirmed without an agency
+     * claim (lib/domain/repairStatus.ts). Null for seed approvals.
+     */
+    repairVerifiedAt: ts("repair_verified_at"),
+    repairVerifiedBy: text("repair_verified_by").references((): AnyPgColumn => users.id),
     /** Storage key, or an absolute path/URL for seed photos (e.g. /mock/pothole-1.svg). Also the "before" photo. */
     photoKey: text("photo_key").notNull(),
     durationEstimate: text("duration_estimate", { enum: DURATION_ESTIMATES }),
@@ -135,10 +141,17 @@ export const reports = pgTable(
     captureLat: doublePrecision("capture_lat"),
     captureLng: doublePrecision("capture_lng"),
     captureAccuracyM: integer("capture_accuracy_m"),
+    /** Why it waits for a moderator (lib/domain/reportHold.ts). Empty for seed rows and reports made before the hold rules. */
+    reviewReasons: text("review_reasons").array().$type<ReviewReason[]>().notNull().default(sql`'{}'::text[]`),
+    /** 64-bit dHash of the stored photo (lib/server/photos.ts photoFingerprint), to find a photo sent again elsewhere. Null for seed rows. */
+    photoDhash: bigint("photo_dhash", { mode: "bigint" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
     index("reports_region_idx").on(t.regionId),
+    // A device's verified history (reportHold.ts new_device) and the region burst count.
+    index("reports_device_hash_idx").on(t.deviceHash),
+    index("reports_region_created_idx").on(t.regionId, t.createdAt),
     index("reports_reported_at_idx").on(t.reportedAt),
     index("reports_lat_lng_idx").on(t.lat, t.lng),
     check("reports_lat_check", sql`${t.lat} BETWEEN -90 AND 90`),
@@ -194,6 +207,8 @@ export const fixConfirmations = pgTable(
     /** Server-side classification of the after photo, kept for audit. Null for seed rows. */
     classification: jsonb("classification").$type<ClassificationResult>(),
     modelVersion: text("model_version"),
+    /** 64-bit dHash of the after photo (lib/server/photos.ts photoFingerprint). Null for seed rows. */
+    photoDhash: bigint("photo_dhash", { mode: "bigint" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [

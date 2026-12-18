@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import type { FixConfirmation, HideReason, Report } from "@/lib/types";
-import { acceptFixConfirmation, getReviewQueue, hideReport, rejectFixConfirmation, verifyReport } from "@/lib/api/staff";
+import { acceptFixConfirmation, approveRepair, getReviewQueue, hideReport, rejectFixConfirmation, rejectRepair, verifyReport } from "@/lib/api/staff";
 import { HIDE_REASONS } from "@/lib/domain/enums";
 import { useAsync } from "@/lib/hooks/useAsync";
-import { CITIZEN_VERDICT_LABEL, HIDE_REASON_LABEL, REPAIR_VERDICT_LABEL, STATUS_LABEL } from "@/lib/labels";
+import { CITIZEN_VERDICT_LABEL, HIDE_REASON_LABEL, REPAIR_VERDICT_LABEL, REVIEW_REASON_LABEL, STATUS_LABEL } from "@/lib/labels";
 import { relativeDays } from "@/lib/utils/days";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/ui/States";
 import { guarded, Item, Notice, ReportLine, SectionTitle, selectClass, smallButton, smallPrimary, textareaClass, Thumb, useAction } from "./ui";
@@ -14,10 +14,12 @@ type Done = (message: string) => void;
 
 const reportKey = (r: Report) => `report:${r.id}`;
 const confirmationKey = (c: FixConfirmation) => `fc:${c.id}`;
+const repairKey = (r: Report) => `repair:${r.id}`;
 
 /**
- * Moderator work (admins too): reports to verify, then fix confirmations the
- * classifier could not settle. The server writes every decision to the audit log.
+ * Moderator work (admins too): reports to verify, fix confirmations the
+ * classifier could not settle, and repairs citizens confirmed without an agency
+ * claim. The server writes every decision to the audit log.
  */
 export function ReviewQueuePanel() {
   const queue = useAsync(() => guarded(getReviewQueue()), []);
@@ -26,8 +28,8 @@ export function ReviewQueuePanel() {
 
   if (queue.error) return <ErrorState message={queue.error} onRetry={queue.reload} />;
   if (!queue.data) return <LoadingBlock label="Memuat antrean" />;
-  const { reports, fix_confirmations } = queue.data;
-  const keys = [...reports.map(reportKey), ...fix_confirmations.map((w) => confirmationKey(w.confirmation))];
+  const { reports, fix_confirmations, repairs } = queue.data;
+  const keys = [...reports.map(reportKey), ...fix_confirmations.map((w) => confirmationKey(w.confirmation)), ...repairs.map(repairKey)];
   const waiting = keys.filter((k) => !done[k]).length;
 
   return (
@@ -46,7 +48,7 @@ export function ReviewQueuePanel() {
           id="q-reports"
           title="Laporan menunggu verifikasi"
           count={reports.length}
-          hint="Yang ditandai AI ada di atas. Laporan yang ditandai AI belum masuk statistik daerah sampai diverifikasi."
+          hint="Yang ditandai ada di atas (analisis foto, perangkat baru, foto dipakai ulang, dan lainnya). Laporan yang ditandai belum masuk statistik daerah, dan laporan apa pun belum ikut peringkat daerah, sampai diverifikasi."
         />
         {reports.length === 0 ? (
           <EmptyState title="Semua laporan sudah diperiksa" />
@@ -82,7 +84,80 @@ export function ReviewQueuePanel() {
           </div>
         )}
       </section>
+
+      <section aria-labelledby="q-repairs">
+        <SectionTitle
+          id="q-repairs"
+          title="Perbaikan tanpa klaim instansi"
+          count={repairs.length}
+          hint="Dua warga mengonfirmasi sudah diperbaiki, tapi instansi belum mengklaim. Laporan tetap dihitung terbuka sampai disetujui."
+        />
+        {repairs.length === 0 ? (
+          <EmptyState title="Tidak ada perbaikan yang menunggu" />
+        ) : (
+          <div className="space-y-3">
+            {repairs.map((r) => (
+              <RepairItem key={repairKey(r)} report={r} done={done[repairKey(r)]} onDone={finish(repairKey(r))} />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
+  );
+}
+
+function RepairItem({ report, done, onDone }: { report: Report; done?: string; onDone: Done }) {
+  const { busy, error, run } = useAction();
+  const after = report.fix_confirmations.filter((c) => c.verdict === "repaired" && !c.needs_human_review);
+
+  async function decide(approve: boolean) {
+    const result = await run(approve ? "approve" : "reject", () => (approve ? approveRepair : rejectRepair)(report.id));
+    if (result) {
+      onDone(
+        approve
+          ? `Disetujui. Status laporan: ${STATUS_LABEL[result.value.status]}.`
+          : "Ditolak. Konfirmasi warga ini tidak dihitung dan laporan terbuka lagi.",
+      );
+    }
+  }
+
+  return (
+    <Item done={Boolean(done)}>
+      <div className="flex shrink-0 gap-2 self-start">
+        <figure>
+          <Thumb url={report.photo_url} label={`Foto awal laporan ${report.id}`} small />
+          <figcaption className="mt-1 font-mono text-[11px] uppercase text-muted">Sebelum</figcaption>
+        </figure>
+        {after.slice(0, 2).map((c, i) => (
+          <figure key={c.id}>
+            <Thumb url={c.photo_url} label={`Foto sesudah dari warga ${i + 1} untuk laporan ${report.id}`} small />
+            <figcaption className="mt-1 font-mono text-[11px] uppercase text-muted">Sesudah {i + 1}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <div className="min-w-0 flex-1 space-y-3">
+        <p className="text-ivory">
+          <strong className="font-mono">{after.length}</strong> warga: sudah diperbaiki
+          {after[0] ? ` · pertama ${relativeDays(after[0].created_at)}` : ""}
+        </p>
+        <ReportLine report={report} />
+        {done ? (
+          <Notice tone="ok">{done}</Notice>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => decide(true)} disabled={busy !== null} className={smallPrimary}>
+                {busy === "approve" ? "Menyetujui…" : "Setujui perbaikan"}
+              </button>
+              <button type="button" onClick={() => decide(false)} disabled={busy !== null} className={smallButton}>
+                {busy === "reject" ? "Menolak…" : "Tolak"}
+              </button>
+            </div>
+            {error && <Notice>{error}</Notice>}
+          </>
+        )}
+      </div>
+    </Item>
   );
 }
 
@@ -107,7 +182,16 @@ function ReportItem({ report, done, onDone }: { report: Report; done?: string; o
     <Item done={Boolean(done)}>
       <Thumb url={report.photo_url} label={`Foto laporan ${report.id}`} />
       <div className="min-w-0 flex-1 space-y-3">
-        {report.needs_human_review && <p className="font-mono text-xs font-bold uppercase tracking-wider text-signal">Ditandai AI untuk dicek</p>}
+        {report.needs_human_review && (
+          <div className="space-y-1">
+            <p className="font-mono text-xs font-bold uppercase tracking-wider text-signal">Ditandai untuk dicek</p>
+            <ul className="list-disc pl-5 text-sm text-ivory">
+              {(report.review_reasons?.length ? report.review_reasons : (["classifier"] as const)).map((r) => (
+                <li key={r}>{REVIEW_REASON_LABEL[r]}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <ReportLine report={report} />
         {done ? (
           <Notice tone="ok">{done}</Notice>

@@ -1,7 +1,8 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { HttpError } from "./http";
-import { MAX_EDGE_PX, MAX_UPLOAD_BYTES, processPhoto, readPhoto, sniffImage } from "./photos";
+import { bitCount, isDistinctive, samePhoto } from "@/lib/domain/reportHold";
+import { MAX_EDGE_PX, MAX_UPLOAD_BYTES, photoFingerprint, processPhoto, readPhoto, sniffImage } from "./photos";
 
 const bytes = (...parts: (string | number[])[]) =>
   Buffer.concat(parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : Buffer.from(p))));
@@ -113,5 +114,42 @@ describe("processPhoto", () => {
     expect(await refusal(processPhoto(await image(16, 16).jpeg().toBuffer()))).toMatchObject({ status: 422, code: "invalid_photo" });
     const broken = bytes([0xff, 0xd8, 0xff, 0xe0], "this is not really a jpeg file at all");
     expect(await refusal(processPhoto(broken))).toMatchObject({ status: 422, code: "invalid_photo" });
+  });
+});
+
+/** A photo with detail: a grid of grey blocks whose brightness depends on `seed`. */
+async function textured(seed: number, width = 1200, height = 900): Promise<Buffer> {
+  const cols = 12;
+  const rows = 9;
+  const raw = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const cell = Math.floor((y * rows) / height) * cols + Math.floor((x * cols) / width);
+      const v = (cell * 97 + seed * 61) % 256;
+      raw.fill(v, (y * width + x) * 3, (y * width + x) * 3 + 3);
+    }
+  }
+  return sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 90 }).toBuffer();
+}
+
+describe("photoFingerprint", () => {
+  it("stays within a few bits when the same photo is recompressed and resized", async () => {
+    const original = await textured(1);
+    const again = await sharp(original).resize(800).jpeg({ quality: 60 }).toBuffer();
+    const [a, b] = await Promise.all([photoFingerprint(await processPhoto(original)), photoFingerprint(await processPhoto(again))]);
+    expect(isDistinctive(a)).toBe(true);
+    expect(samePhoto(a, b)).toBe(true);
+  });
+
+  it("tells different photos apart", async () => {
+    const [a, b] = await Promise.all([photoFingerprint(await textured(1)), photoFingerprint(await textured(2))]);
+    expect(bitCount(a ^ b)).toBeGreaterThan(8);
+    expect(samePhoto(a, b)).toBe(false);
+  });
+
+  it("never matches a flat photo, which carries no detail", async () => {
+    const flat = await photoFingerprint(await image(640, 480).jpeg().toBuffer());
+    expect(isDistinctive(flat)).toBe(false);
+    expect(samePhoto(flat, flat)).toBe(false);
   });
 });

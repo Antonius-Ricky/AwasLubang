@@ -79,6 +79,7 @@ async function main(): Promise<void> {
     const derived = resolveRepairStatus({
       base_status: r.baseStatus,
       official_fix_claimed_at: r.officialFixClaimedAt?.toISOString(),
+      repair_verified_at: r.repairVerifiedAt?.toISOString(),
       fix_confirmations: toDomainConfirmations(confirmationsByReport.get(r.id) ?? []),
     });
     if (derived.status !== m.status) statusDiff.push(`${r.id} (${derived.status} vs mock ${m.status})`);

@@ -1,5 +1,6 @@
 import { and, asc, between, eq, gte, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { DamageType, Report, ReportFilters, ReportList, ReportStatus } from "@/lib/types";
+import { verifiedDanger } from "@/lib/domain/newReport";
 import { REQUIRED_CONFIRMATIONS, resolveRepairStatus } from "@/lib/domain/repairStatus";
 import { nearbyOpenReports, queryReportList } from "@/lib/domain/reportQuery";
 import { getDb, type Executor } from "./db/client";
@@ -61,7 +62,12 @@ async function loadReports(where: SQL | undefined, viewer: string | null, now = 
 function toApiReport({ report: r, regionName, provinceId }: Loaded, confirmations: FixConfirmationRow[], viewer: string | null, upvotedByMe: boolean, now: number): Report {
   const domain = toDomainConfirmations(confirmations, photoUrl);
   const res = resolveRepairStatus(
-    { base_status: r.baseStatus, official_fix_claimed_at: iso(r.officialFixClaimedAt), fix_confirmations: domain },
+    {
+      base_status: r.baseStatus,
+      official_fix_claimed_at: iso(r.officialFixClaimedAt),
+      repair_verified_at: iso(r.repairVerifiedAt),
+      fix_confirmations: domain,
+    },
     now,
   );
   const photo = photoUrl(r.photoKey);
@@ -80,6 +86,7 @@ function toApiReport({ report: r, regionName, provinceId }: Loaded, confirmation
     verified_at: iso(r.verifiedAt),
     repair_started_at: iso(r.repairStartedAt),
     official_fix_claimed_at: iso(r.officialFixClaimedAt),
+    repair_verified_at: iso(r.repairVerifiedAt),
     disputed_at: res.disputed_at,
     fixed_at: res.fixed_at,
     upvotes: r.upvotes,
@@ -97,6 +104,7 @@ function toApiReport({ report: r, regionName, provinceId }: Loaded, confirmation
     road_name: r.roadName ?? undefined,
     description: r.description ?? undefined,
     needs_human_review: r.needsHumanReview,
+    review_reasons: r.reviewReasons,
     after_photo_url: res.after_photo_url,
     claim_stale: res.claim_stale,
     region_name: regionName,
@@ -157,6 +165,22 @@ export async function lockReport(tx: Executor, id: string): Promise<ReportRow> {
   return row;
 }
 
+/**
+ * The columns to set when staff first confirm a report is real (verifying it,
+ * starting or claiming its repair; lib/domain/staff.ts isVerified): verified_at,
+ * and the danger level with the reporter's answers counted (newReport.ts
+ * verifiedDanger). Empty when the report was verified before. A seed report
+ * without a stored classification keeps its danger level.
+ */
+export function verificationFields(row: Pick<ReportRow, "verifiedAt" | "classification" | "causesAccidents" | "isLit">, now = new Date()) {
+  if (row.verifiedAt) return {};
+  const detections = row.classification?.detections;
+  return {
+    verifiedAt: now,
+    ...(detections ? { dangerLevel: verifiedDanger(detections, { causes_accidents: row.causesAccidents, is_lit: row.isLit }) } : {}),
+  };
+}
+
 /** lockReport() plus the report's public status, from the same rule the API uses. */
 export async function lockReportWithStatus(tx: Executor, id: string): Promise<{ row: ReportRow; status: ReportStatus }> {
   const row = await lockReport(tx, id);
@@ -164,6 +188,7 @@ export async function lockReportWithStatus(tx: Executor, id: string): Promise<{ 
   const { status } = resolveRepairStatus({
     base_status: row.baseStatus,
     official_fix_claimed_at: iso(row.officialFixClaimedAt),
+    repair_verified_at: iso(row.repairVerifiedAt),
     fix_confirmations: toDomainConfirmations(confirmations),
   });
   return { row, status };

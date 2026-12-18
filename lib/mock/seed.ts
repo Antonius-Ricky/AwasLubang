@@ -40,6 +40,8 @@ export type MockReport = Omit<
   /** Supports from "other" people (seed); real supports from this browser live in `upvoters`. */
   base_upvotes: number;
   upvoters: string[];
+  /** The device that filed it (reports made in this browser; seed reports have none). */
+  reported_by?: string;
 };
 
 /** Seed anchor: start of the current UTC day, so server and client agree on ages. */
@@ -173,6 +175,7 @@ function makeReport(rand: Rand, a: MakeArgs): MockReport {
     base_status === "in_repair" ? iso(reportedMs + Math.floor(ageDays * (0.4 + rand() * 0.5)) * DAY_MS) : undefined;
 
   let official_fix_claimed_at: string | undefined;
+  let repair_verified_at: string | undefined;
   const fix_confirmations: FixConfirmation[] = [];
 
   if (outcome === "repaired") {
@@ -186,6 +189,9 @@ function makeReport(rand: Rand, a: MakeArgs): MockReport {
     fix_confirmations.push(confirmation(rand, Math.min(c1, SEED_NOW - DAY_MS), "repaired"));
     fix_confirmations.push(confirmation(rand, Math.min(c2, SEED_NOW), "repaired"));
     if (rand() < 0.15) fix_confirmations.push(confirmation(rand, Math.min(c2, SEED_NOW), "repaired", { review: true }));
+    // Without an agency claim a moderator approves the repair (repairStatus.ts), a day after the 2nd
+    // confirmation; repairs confirmed in the last week still wait. No rand() here, so the rest of the seed stays put.
+    if (!official_fix_claimed_at && c2 + 7 * DAY_MS <= SEED_NOW) repair_verified_at = iso(c2 + DAY_MS);
   } else if (outcome === "claimed") {
     const claimAgo = Math.min(ageDays - 5, 2 + Math.floor(rand() * 40));
     const claimMs = daysAgo(claimAgo);
@@ -230,6 +236,7 @@ function makeReport(rand: Rand, a: MakeArgs): MockReport {
     verified_at,
     repair_started_at,
     official_fix_claimed_at,
+    repair_verified_at,
     base_upvotes,
     upvoters: [],
     fix_confirmations,
