@@ -58,6 +58,7 @@ export function ReportFlow() {
         road_authority: details.authority,
         lane_position: details.lane || undefined,
         description: details.description,
+        not_duplicate: pin.notDuplicate,
       });
       setDone(report);
     } catch (e) {

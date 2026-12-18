@@ -116,6 +116,7 @@ const REPORT_FIELDS = [
   "is_lit",
   "description",
   "needs_human_review",
+  "review_reasons",
   "region_id",
   "region_name",
   "province_id",
@@ -153,8 +154,8 @@ const reportFields = (at: { lat: number; lng: number }) =>
   }) as const;
 
 /** POST /reports and the same report in the mock. Null (after a FAIL) when the server refused. */
-async function newReport(label: string, who: string, photoName: string, at: { lat: number; lng: number }) {
-  const fields = reportFields(at);
+async function newReport(label: string, who: string, photoName: string, at: { lat: number; lng: number }, extra: { not_duplicate?: boolean } = {}) {
+  const fields = { ...reportFields(at), ...extra };
   // Taken by the in-app camera 5 s ago, right at the pin (lib/domain/captureProof.ts).
   const capture = { lat: at.lat, lng: at.lng, accuracy: 8, takenAt: Date.now() - 5_000 };
   const answer = await read(await postReport(post("/reports", who, photoForm(photoName, { ...fields, ...toCaptureProof(capture) }))));
@@ -290,6 +291,54 @@ async function checks(): Promise<void> {
     `counter ${counter.upvotes} = ${counter.rows} row(s)`,
   );
 
+  console.log("\nDuplicates and held reports");
+  check(
+    "A first report from a new device is held for a moderator",
+    r1.server.needs_human_review && (r1.server.review_reasons ?? []).includes("new_device"),
+    JSON.stringify(r1.server.review_reasons),
+    JSON.stringify(r1.server.review_reasons),
+  );
+  const spot = { lat: r1.server.lat, lng: r1.server.lng };
+  const dupe = await read(await postReport(post("/reports", device("dupe"), photoForm("lubang.jpg", { ...reportFields(spot), ...proof(spot) }))));
+  const mockDupe = (() => {
+    try {
+      mock.createReport({ ...reportFields(spot), photoName: "lubang.jpg", photoUrl: "/mock/lubang.jpg", classification: mockClassify("lubang.jpg", "report"), capture: { ...spot, accuracy: 8, takenAt: Date.now() } }, device("dupe"));
+      return "filed";
+    } catch (e) {
+      return e instanceof mock.MockDuplicateError ? e.code : String(e);
+    }
+  })();
+  answered("A second report on the same spot without \"Bukan yang sama\" is refused", dupe, 409, "duplicate");
+  same("The mock refuses it too", String(field(dupe, "code")), mockDupe);
+  const another = await newReport("With \"Bukan yang sama\" it is filed but held", device("dupe"), "lubang.jpg", spot, { not_duplicate: true });
+  check(
+    "Held as a near-duplicate",
+    (another?.server.review_reasons ?? []).includes("near_duplicate"),
+    JSON.stringify(another?.server.review_reasons),
+    JSON.stringify(another?.server.review_reasons),
+  );
+
+  // A photo with detail (a flat one is never matched): sent at one place, then again 400 m away by someone else.
+  const detailed = await sharp(
+    Buffer.from(Array.from({ length: 64 * 48 * 3 }, (_, i) => ((Math.floor(i / 3) % 64) * 37 + Math.floor(i / 192) * 53) % 256)),
+    { raw: { width: 64, height: 48, channels: 3 } },
+  )
+    .resize(1200, 900, { kernel: "nearest" })
+    .jpeg()
+    .toBuffer();
+  const far = north(center, 1200);
+  const farther = north(center, 1600);
+  const firstUse = await read(await postReport(post("/reports", device("photo-a"), photoForm("lubang.jpg", { ...reportFields(far), ...proof(far) }, detailed))));
+  const reuse = await read(await postReport(post("/reports", device("photo-b"), photoForm("lubang.jpg", { ...reportFields(farther), ...proof(farther) }, detailed))));
+  for (const a of [firstUse, reuse]) if (a.status === 200) createdIds.add(String(field(a, "id")));
+  const reasonsOf = (a: Answer) => (field(a, "review_reasons") as string[] | undefined) ?? [];
+  check(
+    "The same photo sent again from 400 m away is held as reused",
+    firstUse.status === 200 && reuse.status === 200 && !reasonsOf(firstUse).includes("photo_reused") && reasonsOf(reuse).includes("photo_reused"),
+    `${brief(firstUse)} / ${brief(reuse)}`,
+    JSON.stringify(reasonsOf(reuse)),
+  );
+
   console.log("\nFix confirmations up to Diperbaiki");
   await confirm(r1, "too far away (120 m)", device("c"), "sudah-diperbaiki.jpg", "repaired", 120);
   answered(
@@ -308,9 +357,20 @@ async function checks(): Promise<void> {
   await confirm(r1, "the same device again", device("c"), "sudah-tambal.jpg", "repaired", 5);
   await confirm(r1, "an unclear photo waits for review", device("d"), "ragu.jpg", "repaired", 5);
   await confirm(r1, "a photo that contradicts the choice", device("e"), "masih-rusak.jpg", "repaired", 5);
-  const repaired = await confirm(r1, "second citizen makes it Diperbaiki", device("f"), "mulus.jpg", "repaired", 5);
+  const second = await confirm(r1, "second citizen without an agency claim waits for a moderator", device("f"), "mulus.jpg", "repaired", 5);
+  check(
+    "Two citizens alone are not Diperbaiki",
+    second?.ok === true && second.report.status === "repair_reported",
+    second?.ok ? second.report.status : "refused",
+    "repair_reported",
+  );
+  // The agency claims afterwards (set in the database, as for the second report below): claim plus 2 citizens is Diperbaiki.
+  await db.update(reports).set({ officialFixClaimedAt: sql`now()` }).where(eq(reports.id, r1.server.id));
+  mock.claimOfficialFix(r1.mock.id, reporter);
+  const fixed = await getReport(r1.server.id, hashDeviceId(reporter));
+  same("A claim plus 2 citizens is Diperbaiki", fixed?.status ?? "missing", mock.getReport(r1.mock.id, reporter)?.status ?? "missing", fixed?.status);
   await confirm(r1, "a confirmation after Diperbaiki", device("g"), "sudah-tambal.jpg", "repaired", 5);
-  const after = repaired?.ok ? repaired.report.after_photo_url : null;
+  const after = fixed?.after_photo_url ?? null;
   check("The after photo is the first counted confirmation's", after !== null && after.startsWith("/api/photos/"), String(after), String(after));
   const filed = await db
     .select({ device: fixConfirmations.deviceHash, review: fixConfirmations.reviewStatus })

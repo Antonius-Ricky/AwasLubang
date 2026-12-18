@@ -102,3 +102,20 @@ export async function processPhoto(bytes: Buffer): Promise<Buffer> {
     throw new HttpError(422, "invalid_photo", "Foto tidak bisa dibaca. Coba foto lain.");
   }
 }
+
+/**
+ * A 64-bit difference hash (dHash) of a processed photo: the photo shrunk to
+ * 9x8 grey pixels, one bit per neighbour pair (is the right one brighter?).
+ * Re-encoding and resizing barely change it, so the same photo sent again,
+ * even recompressed, lands within a few bits (lib/domain/reportHold.ts
+ * samePhoto). Cropping or mirroring does change it: this catches lazy reuse,
+ * not a determined forger. Signed, to fit Postgres bigint.
+ */
+export async function photoFingerprint(jpeg: Buffer): Promise<bigint> {
+  const px = await sharp(jpeg).greyscale().resize(9, 8, { fit: "fill" }).raw().toBuffer();
+  let hash = 0n;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) hash = (hash << 1n) | (px[y * 9 + x]! < px[y * 9 + x + 1]! ? 1n : 0n);
+  }
+  return BigInt.asIntN(64, hash);
+}

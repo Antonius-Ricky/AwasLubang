@@ -10,6 +10,7 @@ import type {
 import { REQUIRED_CONFIRMATIONS, resolveRepairStatus } from "@/lib/domain/repairStatus";
 import { acceptedFixConfirmation, judgeFixConfirmation, refuseFixConfirmation, refuseNotRoad } from "@/lib/domain/fixConfirmation";
 import { newReportFields } from "@/lib/domain/newReport";
+import { DUPLICATE_MESSAGE, duplicateDecision, reviewReasons } from "@/lib/domain/reportHold";
 import { nearbyOpenReports, queryReportList } from "@/lib/domain/reportQuery";
 import { nearestRegion } from "@/lib/domain/regions";
 import { buildSeed, type MockReport } from "./seed";
@@ -74,15 +75,22 @@ const REGION_BY_ID = new Map(REGIONS.map((r) => [r.id, r]));
 
 export function toReport(m: MockReport, deviceId: string, now = Date.now()): Report {
   const res = resolveRepairStatus(
-    { base_status: m.base_status, official_fix_claimed_at: m.official_fix_claimed_at, fix_confirmations: m.fix_confirmations },
+    {
+      base_status: m.base_status,
+      official_fix_claimed_at: m.official_fix_claimed_at,
+      repair_verified_at: m.repair_verified_at,
+      fix_confirmations: m.fix_confirmations,
+    },
     now,
   );
-  const { base_status: _b, base_upvotes, upvoters, ...rest } = m;
+  const { base_status: _b, base_upvotes, upvoters, reported_by: _by, ...rest } = m;
   const region = REGION_BY_ID.get(m.region_id);
   return {
     ...rest,
     region_name: region?.name ?? m.region_id,
     province_id: region?.province_id ?? "",
+    // Seed flags all came from the classifier (as the database migration 0006 records them).
+    review_reasons: m.review_reasons ?? (m.needs_human_review ? ["classifier"] : []),
     repair_progress: {
       repaired: res.repaired_count,
       still_damaged: res.still_damaged_count,
@@ -179,9 +187,30 @@ export function findDuplicates(lat: number, lng: number, type: Report["damage_ty
   return nearbyOpenReports(allReports(deviceId), lat, lng, type);
 }
 
-export function createReport(payload: Omit<SubmitReportPayload, "photo"> & { photoUrl: string }, deviceId: string): Report {
+/** Thrown by createReport() for an unconfirmed duplicate; lib/api/submit.ts turns it into the server's 409. */
+export class MockDuplicateError extends Error {
+  readonly code = "duplicate";
+  constructor() {
+    super(DUPLICATE_MESSAGE);
+  }
+}
+
+export function createReport(payload: Omit<SubmitReportPayload, "photo"> & { photoUrl: string }, deviceId: string, now = Date.now()): Report {
   // Type, severity, danger and defaults: the same rules as the server (lib/domain/newReport.ts).
-  const f = newReportFields(payload, payload.classification);
+  const type = newReportFields(payload, payload.classification).damage_type;
+  const regionId = nearestRegionId(payload.lat, payload.lng);
+  // Hold rules as on the server (lib/domain/reportHold.ts). The mock cannot fingerprint photos.
+  const duplicate = duplicateDecision(findDuplicates(payload.lat, payload.lng, type, deviceId).length, payload.not_duplicate ?? false);
+  if (duplicate === "refuse") throw new MockDuplicateError();
+  const mine = [...load().values()];
+  const reasons = reviewReasons({
+    classifierUnsure: payload.classification.needs_human_review,
+    nearDuplicate: duplicate === "hold",
+    deviceHasVerifiedReport: mine.some((r) => r.reported_by === deviceId && r.verified_at),
+    regionReportsLastHour: mine.filter((r) => r.region_id === regionId && Date.parse(r.reported_at) > now - 3_600_000).length,
+    photoReused: false,
+  });
+  const f = newReportFields(payload, payload.classification, reasons);
   const id = `AL-${Date.now().toString(36).toUpperCase()}`;
   const m: MockReport = {
     id,
@@ -193,18 +222,20 @@ export function createReport(payload: Omit<SubmitReportPayload, "photo"> & { pho
     severity: f.severity,
     danger_level: f.danger_level,
     base_status: "pending_verification",
-    reported_at: new Date().toISOString(),
+    reported_at: new Date(now).toISOString(),
     base_upvotes: 0,
     upvoters: [deviceId], // the reporter counts as the first "saya juga kena"
+    reported_by: deviceId,
     fix_confirmations: [],
     duration_estimate: f.duration_estimate,
     causes_accidents: f.causes_accidents,
     is_lit: f.is_lit,
     lane_position: f.lane_position,
     road_authority: f.road_authority,
-    region_id: nearestRegionId(payload.lat, payload.lng),
+    region_id: regionId,
     description: f.description,
     needs_human_review: f.needs_human_review,
+    review_reasons: f.review_reasons,
     captured_at: new Date(Math.min(payload.capture.takenAt, Date.now())).toISOString(),
     capture_accuracy_m: Math.round(payload.capture.accuracy),
   };

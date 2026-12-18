@@ -19,6 +19,7 @@ export function testReport(id: string, o: Partial<Report> = {}): Report {
     danger_level: "medium",
     status: "verified",
     reported_at: daysAgo(10),
+    verified_at: daysAgo(9),
     upvotes: 0,
     upvoted_by_me: false,
     confirmed_by_me: false,

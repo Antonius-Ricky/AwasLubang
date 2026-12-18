@@ -11,8 +11,10 @@ import {
   coversReport,
   dashboardPath,
   isPetugas,
+  isVerified,
   normalizeEmail,
   passwordProblem,
+  repairReviewRefusal,
   startRepairRefusal,
   type StaffAccess,
 } from "./staff";
@@ -69,10 +71,10 @@ describe("roles", () => {
 });
 
 describe("agency actions by status", () => {
-  const statuses: ReportStatus[] = ["pending_verification", "verified", "in_repair", "repair_claimed", "disputed", "repaired"];
+  const statuses: ReportStatus[] = ["pending_verification", "verified", "in_repair", "repair_claimed", "disputed", "repair_reported", "repaired"];
 
   it("claims a repair unless it is already claimed or confirmed (a disputed report can be claimed again)", () => {
-    expect(statuses.filter((status) => claimRefusal({ status }) === null)).toEqual(["pending_verification", "verified", "in_repair", "disputed"]);
+    expect(statuses.filter((status) => claimRefusal({ status }) === null)).toEqual(["pending_verification", "verified", "in_repair", "disputed", "repair_reported"]);
     expect(canClaimFix(petugas, at("kota-bandung", "regency_city", "disputed"))).toBe(true);
     expect(canClaimFix(petugas, at("kota-bandung", "regency_city", "repair_claimed"))).toBe(false);
     expect(canClaimFix(petugas, at("kota-depok", "regency_city", "verified"))).toBe(false);
@@ -82,6 +84,18 @@ describe("agency actions by status", () => {
     expect(statuses.filter((status) => startRepairRefusal({ status }) === null)).toEqual(["pending_verification", "verified"]);
     expect(canStartRepair(petugas, at("kota-bandung", "unknown", "pending_verification"))).toBe(true);
     expect(canStartRepair(petugas, at("kota-bandung", "unknown", "in_repair"))).toBe(false);
+  });
+});
+
+describe("repair review", () => {
+  it("lets a moderator decide only on a repair citizens confirmed without an agency claim", () => {
+    const statuses: ReportStatus[] = ["pending_verification", "verified", "in_repair", "repair_claimed", "disputed", "repair_reported", "repaired"];
+    expect(statuses.filter((status) => repairReviewRefusal({ status }) === null)).toEqual(["repair_reported"]);
+  });
+
+  it("counts a report as verified once staff confirmed it", () => {
+    expect(isVerified({ verified_at: "2026-12-01T00:00:00.000Z" })).toBe(true);
+    expect(isVerified({ verified_at: undefined })).toBe(false);
   });
 });
 

@@ -140,7 +140,7 @@ export function Leaderboard() {
             className="h-9 rounded-sign border border-line bg-asphalt px-2 font-mono text-ivory disabled:opacity-40">
             {THRESHOLDS.map((t) => <option key={t} value={t}>{t}+</option>)}
           </select>
-          laporan agar masuk peringkat
+          laporan terverifikasi agar masuk peringkat
         </label>
         <Link href="/metodologi#peringkat" className="ml-auto text-signal underline underline-offset-4">Cara menghitung</Link>
       </div>

@@ -45,6 +45,7 @@ export function buildSeedRows(
       verifiedAt: date(m.verified_at),
       repairStartedAt: date(m.repair_started_at),
       officialFixClaimedAt: date(m.official_fix_claimed_at),
+      repairVerifiedAt: date(m.repair_verified_at),
       photoKey: m.photo_url,
       durationEstimate: m.duration_estimate,
       causesAccidents: m.causes_accidents,
@@ -52,6 +53,7 @@ export function buildSeedRows(
       lanePosition: m.lane_position,
       roadAuthority: m.road_authority,
       needsHumanReview: m.needs_human_review,
+      reviewReasons: m.needs_human_review ? ["classifier"] : [],
       upvotes: 0, // counted by the database trigger as the upvote rows go in
     });
 

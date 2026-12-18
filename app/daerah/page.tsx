@@ -13,8 +13,8 @@ export default function DaerahPage() {
       <p className="font-mono text-xs uppercase tracking-[0.25em] text-signal">Wall of Shame / Fame</p>
       <h1 className="mt-3 text-5xl text-ivory sm:text-6xl">Peringkat daerah</h1>
       <p className="mt-3 max-w-2xl text-lg text-muted">
-        Siapa paling cepat menambal, siapa paling sabar membiarkan. Angkanya dari laporan warga; perbaikan hanya dihitung
-        kalau dikonfirmasi warga di lokasi.
+        Siapa paling cepat menambal, siapa paling sabar membiarkan. Angkanya hanya dari laporan warga yang sudah terverifikasi;
+        perbaikan hanya dihitung kalau dikonfirmasi warga di lokasi.
       </p>
       <div className="mt-8">
         <Suspense fallback={<div className="h-96 animate-pulse rounded-sign bg-surface" />}>

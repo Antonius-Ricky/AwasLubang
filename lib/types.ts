@@ -14,6 +14,8 @@ export type DangerLevel = "low" | "medium" | "high";
  * Lifecycle:
  *   pending_verification -> verified -> in_repair -> repair_claimed -> repaired
  *   branch: repair_claimed -> disputed (citizens say still damaged; counts as open)
+ *   branch: 2 citizens say repaired but no agency claimed it -> repair_reported
+ *           (counts as open) -> repaired once a moderator approves it
  *
  * `status` on a Report is always DERIVED by resolveRepairStatus() from the base
  * lifecycle status, the official claim and citizen confirmations.
@@ -24,6 +26,7 @@ export type ReportStatus =
   | "in_repair"
   | "repair_claimed"
   | "disputed"
+  | "repair_reported"
   | "repaired";
 
 /** Statuses a report can have before any repair claim or confirmation. */
@@ -35,6 +38,15 @@ export type RoadAuthority = "national" | "provincial" | "regency_city" | "unknow
 export type RepairVerdict = "repaired" | "still_damaged" | "unclear";
 export type CitizenVerdict = "repaired" | "still_damaged";
 export type AgeTier = "fresh" | "aging" | "old" | "critical";
+/**
+ * Why a new report waits for a moderator (lib/domain/reportHold.ts):
+ *   classifier      the photo analysis was unsure
+ *   near_duplicate  filed next to an open report of the same type ("Bukan yang sama")
+ *   new_device      the device has no verified report yet
+ *   region_burst    unusually many reports in its region in the last hour
+ *   photo_reused    the photo matches one already sent from another place
+ */
+export type ReviewReason = "classifier" | "near_duplicate" | "new_device" | "region_burst" | "photo_reused";
 export type AgeBucket = "lt30" | "30_89" | "90_179" | "180_364" | "gte365";
 
 /* ------------------------------------------------------------------
@@ -91,6 +103,8 @@ export type Report = {
   verified_at?: string;
   repair_started_at?: string;
   official_fix_claimed_at?: string;
+  /** A moderator approved a repair that citizens confirmed without an agency claim. */
+  repair_verified_at?: string;
   disputed_at?: string;
   fixed_at?: string;
   upvotes: number;
@@ -108,6 +122,8 @@ export type Report = {
   road_name?: string;
   description?: string;
   needs_human_review: boolean;
+  /** Why it waits for a moderator; empty or absent when it does not. Reports made before these rules have none. */
+  review_reasons?: ReviewReason[];
   before_photo_url: string;
   after_photo_url: string | null;
   /** Repair claim is 14+ days old with no citizen confirmation of the repair. */
@@ -196,6 +212,8 @@ export type SubmitReportPayload = {
   description?: string;
   /** Where and when the in-app camera took the photo (lib/domain/captureProof.ts). */
   capture: CaptureFix;
+  /** The citizen saw the open reports nearby and said this is a different hole ("Bukan yang sama"). */
+  not_duplicate?: boolean;
 };
 
 /** The GPS fix at the moment the in-app camera took a report photo. */
@@ -397,6 +415,8 @@ export type ReviewQueue = {
   reports: Report[];
   /** Fix confirmations waiting for a moderator, with their report. */
   fix_confirmations: { report: Report; confirmation: FixConfirmation }[];
+  /** Reports citizens confirmed repaired without an agency claim ("repair_reported"): a moderator approves or rejects the repair. */
+  repairs: Report[];
 };
 
 export type AuditEntry = {

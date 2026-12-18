@@ -63,6 +63,8 @@ const reportForm = z.object({
   road_authority: z.enum(ROAD_AUTHORITIES),
   lane_position: z.enum(LANE_POSITIONS).optional(),
   description: z.string().max(MAX_DESCRIPTION_CHARS).optional(),
+  // "Bukan yang sama" in /lapor (lib/domain/reportHold.ts duplicateDecision).
+  not_duplicate: bool.optional(),
   // Capture proof (lib/domain/captureProof.ts): required, the in-app camera always sends it.
   capture_lat: lat,
   capture_lng: lng,
@@ -84,7 +86,7 @@ function parse<S extends z.ZodType>(schema: S, form: FormData, what: string): z.
   throw new HttpError(400, "invalid_input", `${what} tidak valid: ${fields.join(", ")}.`);
 }
 
-export type ReportForm = NewReportInput & CaptureProof;
+export type ReportForm = NewReportInput & CaptureProof & { not_duplicate?: boolean };
 
 /** POST /reports (SubmitReportPayload without photo and classification, capture as CaptureProof; lib/api/submit.ts). */
 export const parseReportForm = (form: FormData): ReportForm => parse(reportForm, form, "Data laporan");

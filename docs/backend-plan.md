@@ -261,6 +261,19 @@ Dicatat saat Fase 0 dimulai (8 Desember 2026). Bagian 1–9 di atas tetap berlak
   - Migrasi `0004_capture_proof` menambah kolom di `reports` dan `fix_confirmations`. Titik foto tidak ditampilkan ke publik, hanya waktu dan akurasinya.
   - GPS palsu tetap mungkin, dan warga tanpa kamera atau GPS tidak bisa melapor.
 
+### Keputusan 19 Desember 2026 (perlindungan dari laporan palsu)
+
+Siapa pun bisa memanggil API tanpa aplikasi, dengan lokasi dan foto apa saja. Keputusan berikut mengurangi dampaknya. Aturannya dipakai bersama oleh mock dan server.
+
+- **Status "Diperbaiki" butuh 2 konfirmasi warga ditambah klaim instansi atau persetujuan moderator.** Kalau 2 warga mengonfirmasi tanpa klaim, statusnya `repair_reported` ("Perbaikan Menunggu Verifikasi"), tetap dihitung terbuka, dan masuk antrean moderator. Moderator menyetujui (`POST /staff/reports/:id/approve-repair`) atau menolak (`reject-repair`; konfirmasi "sudah diperbaiki" itu tidak dihitung lagi). Aturannya di `lib/domain/repairStatus.ts`. Migrasi `0005_repair_verification` menambah `reports.repair_verified_at` dan `repair_verified_by`.
+- **Peringkat daerah hanya dari laporan terverifikasi.** Terverifikasi berarti `verified_at` terisi: moderator memverifikasi, atau petugas memulai atau mengklaim perbaikan (dua aksi ini sekarang juga mengisi `verified_at`). Laporan seperti ini mendapat lencana "Terverifikasi". Halaman daerah dan angka nasional tetap menampilkan laporan yang belum diverifikasi.
+- **Jawaban pelapor "pernah menyebabkan kecelakaan" dan "gelap" baru menaikkan tingkat bahaya setelah laporan terverifikasi.** Sebelumnya tingkat bahaya hanya dari foto (`verifiedDanger` di `lib/domain/newReport.ts`).
+- **Laporan mencurigakan ditahan untuk moderator, tidak ditolak** (`lib/domain/reportHold.ts`). Alasannya disimpan di `reports.review_reasons`: analisis foto ragu, perangkat yang belum punya laporan terverifikasi, laporan di samping laporan serupa dengan pilihan "Bukan yang sama", foto sama dengan foto dari tempat lain, atau lebih dari 15 laporan per jam di satu daerah.
+  - **Duplikat dicek di server.** Laporan dengan jenis sama dalam radius 20 m dari laporan terbuka ditolak (`409 duplicate`) kecuali `not_duplicate=true` dikirim; kalau dikirim, laporan diterima tapi ditahan.
+  - **Sidik foto (dHash 64-bit)** dihitung untuk setiap foto laporan dan konfirmasi (`photo_dhash`). Foto yang sama dengan foto lain (selisih maksimal 4 bit) dari lokasi lebih dari 50 m ditahan. Foto konfirmasi yang sama dengan foto mana pun yang tersimpan menunggu tinjauan. Foto yang hampir polos (gelap, buram) tidak pernah dicocokkan. Foto yang dipotong atau dicerminkan lolos dari dHash.
+  - Migrasi `0006_abuse_guards` menambah kolom-kolom itu. Foto lama diberi sidik dengan `npm run db:backfill-fingerprints`.
+- **Yang tetap belum bisa dibuktikan:** bahwa piksel foto berasal dari kamera, dan bahwa GPS asli. Itu hanya mungkin dengan aplikasi native (Play Integrity, App Attest).
+
 ### Yang masih berbeda dari rencana (per 13 Desember 2026)
 
 - `ml/service` belum memeriksa header `X-Classify-Key`.

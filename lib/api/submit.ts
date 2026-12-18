@@ -4,7 +4,7 @@ import { getDeviceId } from "@/lib/device";
 import { NOT_ROAD_MESSAGE } from "@/lib/domain/classification";
 import { checkCaptureProof, toCaptureProof } from "@/lib/domain/captureProof";
 import { ApiError, apiFetch, mockLatency } from "./client";
-import { createReport } from "@/lib/mock/store";
+import { createReport, MockDuplicateError } from "@/lib/mock/store";
 import { blobToDataUrl } from "@/lib/mock/files";
 
 export async function submitReport(payload: SubmitReportPayload): Promise<Report> {
@@ -28,5 +28,11 @@ export async function submitReport(payload: SubmitReportPayload): Promise<Report
   await mockLatency(600, 1200);
   const photoUrl = await blobToDataUrl(payload.photo);
   const { photo: _p, ...rest } = payload;
-  return createReport({ ...rest, photoUrl }, getDeviceId());
+  try {
+    return createReport({ ...rest, photoUrl }, getDeviceId());
+  } catch (e) {
+    // Same answer as the server's for a report filed next to an open one without "Bukan yang sama".
+    if (e instanceof MockDuplicateError) throw new ApiError(e.message, e.code, 409);
+    throw e;
+  }
 }

@@ -66,19 +66,34 @@ export function buildTimeline(r: Report): TimelineEvent[] {
     });
   }
   if (r.status === "repaired" && r.fixed_at) {
-    ev.push({ kind: "repaired", at: r.fixed_at, title: "Diperbaiki", detail: "Dikonfirmasi 2 warga di lokasi." });
+    const by = r.official_fix_claimed_at ? "Diklaim instansi dan dikonfirmasi 2 warga di lokasi." : "Dikonfirmasi 2 warga di lokasi dan disetujui moderator.";
+    ev.push({ kind: "repaired", at: r.fixed_at, title: "Diperbaiki", detail: by });
   }
 
   ev.sort((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""));
 
   if (r.status === "pending_verification" && r.needs_human_review) {
-    ev.push({ kind: "review", at: null, title: "Menunggu tinjauan manual", detail: "Hasil analisis foto belum meyakinkan." });
+    const photoOnly = !r.review_reasons?.some((x) => x !== "classifier");
+    ev.push({
+      kind: "review",
+      at: null,
+      title: "Menunggu tinjauan manual",
+      detail: photoOnly ? "Hasil analisis foto belum meyakinkan." : "Moderator memeriksa laporan ini dulu sebelum dihitung di statistik.",
+    });
   }
   if (r.status !== "repaired") {
     ev.push({
       kind: "waiting",
       at: null,
-      title: r.status === "repair_claimed" ? "Menunggu konfirmasi warga" : "Menunggu perbaikan",
+      title:
+        r.status === "repair_claimed"
+          ? "Menunggu konfirmasi warga"
+          : r.status === "repair_reported"
+            ? "Menunggu verifikasi perbaikan oleh moderator"
+            : "Menunggu perbaikan",
+      ...(r.status === "repair_reported"
+        ? { detail: "Dua warga sudah mengonfirmasi, tapi belum ada klaim instansi. Masih dihitung terbuka sampai disetujui." }
+        : {}),
     });
   }
   return ev;

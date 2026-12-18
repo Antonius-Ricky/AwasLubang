@@ -5,7 +5,8 @@
  * process. An admin joins by invitation and invites a moderator and a petugas.
  * The moderator verifies a flagged report and reviews fix confirmations. The
  * petugas starts and claims a repair in their scope, and two citizen
- * confirmations make it "Diperbaiki". Also checked: refusals (roles, scopes,
+ * confirmations make it "Diperbaiki". Two citizen confirmations without a
+ * claim wait for the moderator, who rejects and then approves them. Also checked: refusals (roles, scopes,
  * CSRF, used links, deactivated accounts, the login limit, also for attempts
  * sent at the same moment), sessions ending
  * when a password changes, the statistics rule for flagged reports, hiding a
@@ -47,7 +48,9 @@ import { POST as postResetPassword } from "@/app/api/auth/reset-password/route";
 import { GET as getPublicReport } from "@/app/api/reports/[id]/route";
 import { POST as postAccept } from "@/app/api/staff/fix-confirmations/[id]/accept/route";
 import { POST as postReject } from "@/app/api/staff/fix-confirmations/[id]/reject/route";
+import { POST as postApproveRepair } from "@/app/api/staff/reports/[id]/approve-repair/route";
 import { POST as postClaimFix } from "@/app/api/staff/reports/[id]/claim-fix/route";
+import { POST as postRejectRepair } from "@/app/api/staff/reports/[id]/reject-repair/route";
 import { POST as postHide } from "@/app/api/staff/reports/[id]/hide/route";
 import { POST as postStartRepair } from "@/app/api/staff/reports/[id]/start-repair/route";
 import { POST as postVerify } from "@/app/api/staff/reports/[id]/verify/route";
@@ -233,7 +236,20 @@ async function run(): Promise<void> {
   check("An email that has an account cannot be invited again", refused(taken, 409, "email_taken"), brief(taken));
 
   section("Test reports");
-  const flagged = await makeReport("flagged", { ...inA, needsHumanReview: true });
+  // One pothole (danger "medium" from the photo) whose reporter said it caused accidents: "high" only once verified.
+  const flagged = await makeReport("flagged", {
+    ...inA,
+    needsHumanReview: true,
+    causesAccidents: true,
+    classification: {
+      is_road: true,
+      road_confidence: 0.9,
+      detections: [{ type: "pothole", confidence: 0.5, bbox: [0.4, 0.4, 0.2, 0.1] }],
+      severity: "moderate",
+      danger_level: "medium",
+      needs_human_review: true,
+    },
+  });
   const unknownRoad = await makeReport("unknown", { ...inA, roadAuthority: "unknown" });
   const nationalRoad = await makeReport("national", { ...inA, roadAuthority: "national" });
   const elsewhere = await makeReport("elsewhere", { regionId: regionB.id, lat: regionB.lat, lng: regionB.lng });
@@ -265,6 +281,12 @@ async function run(): Promise<void> {
   );
   const verified = await call(postVerify, { method: "POST", path: `/staff/reports/${flagged}/verify`, params: { id: flagged }, jar: moderator });
   check("The moderator verifies it", verified.status === 200 && verified.body.status === "verified" && verified.body.needs_human_review === false, brief(verified));
+  check(
+    "Verifying applies the reporter's accident answer to the danger level",
+    verified.body.danger_level === "high" && Boolean(verified.body.verified_at),
+    `danger ${verified.body.danger_level}, verified_at ${verified.body.verified_at}`,
+    "medium -> high",
+  );
   const after = await statsOf();
   check("A flagged report counts in statistics only after verification", after === before + 1, `before ${before}, after ${after}`, `${before} -> ${after}`);
   const again = await call(postVerify, { method: "POST", path: `/staff/reports/${flagged}/verify`, params: { id: flagged }, jar: moderator });
@@ -313,6 +335,33 @@ async function run(): Promise<void> {
   );
   const reviewedAgain = await call(postAccept, { method: "POST", path: `/staff/fix-confirmations/${pendingOne}/accept`, params: { id: pendingOne }, jar: moderator });
   check("Reviewing twice is refused", refused(reviewedAgain, 409, "already_reviewed"), brief(reviewedAgain));
+
+  section("Repairs citizens confirmed without an agency claim");
+  const noClaim = await makeReport("noclaim", { ...inA, baseStatus: "verified", verifiedAt: new Date() });
+  await addConfirmation(noClaim, 5, "none");
+  await addConfirmation(noClaim, 6, "none");
+  const waitingRepair = await publicReport(noClaim);
+  check("Two citizens alone wait for a moderator and count as open", waitingRepair.body.status === "repair_reported", brief(waitingRepair));
+  const repairQueue = await call(getReviewQueue, { path: "/staff/review-queue", jar: moderator });
+  check("It waits in the moderators' queue", (repairQueue.body.repairs as Body[] | undefined)?.some((r) => r.id === noClaim) === true, brief(repairQueue));
+  const petApprove = await call(postApproveRepair, { method: "POST", path: `/staff/reports/${noClaim}/approve-repair`, params: { id: noClaim }, jar: petugas });
+  check("A petugas cannot approve it", refused(petApprove, 403, "forbidden"), brief(petApprove));
+  const rejectedRepair = await call(postRejectRepair, { method: "POST", path: `/staff/reports/${noClaim}/reject-repair`, params: { id: noClaim }, jar: moderator });
+  check(
+    "Rejected: the confirmations stop counting and the report is open again",
+    rejectedRepair.status === 200 && rejectedRepair.body.status === "verified" && rejectedRepair.body.repair_progress.repaired === 0,
+    brief(rejectedRepair),
+  );
+  await addConfirmation(noClaim, 7, "none");
+  await addConfirmation(noClaim, 8, "none");
+  const approvedRepair = await call(postApproveRepair, { method: "POST", path: `/staff/reports/${noClaim}/approve-repair`, params: { id: noClaim }, jar: moderator });
+  check(
+    "Approved: Diperbaiki",
+    approvedRepair.status === 200 && approvedRepair.body.status === "repaired" && Boolean(approvedRepair.body.repair_verified_at),
+    brief(approvedRepair),
+  );
+  const approvedAgain = await call(postApproveRepair, { method: "POST", path: `/staff/reports/${noClaim}/approve-repair`, params: { id: noClaim }, jar: moderator });
+  check("Deciding twice is refused", refused(approvedAgain, 409, "invalid_status"), brief(approvedAgain));
 
   section("Hiding a report");
   const hidden = await call(postHide, { path: `/staff/reports/${nationalRoad}/hide`, params: { id: nationalRoad }, jar: moderator, json: { reason: "duplicate", note: "uji" } });
@@ -439,6 +488,8 @@ async function run(): Promise<void> {
     "report.claim_fix",
     "fix_confirmation.accept",
     "fix_confirmation.reject",
+    "report.approve_repair",
+    "report.reject_repair",
   ];
   const missing = expected.filter((a) => !actions.has(a));
   check("Every staff action is in the audit log, with who did it", page.status === 200 && missing.length === 0, `missing ${missing.join(", ")}`, `${mineOnly.length} entries`);

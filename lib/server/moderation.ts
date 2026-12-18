@@ -1,18 +1,22 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Report, ReviewQueue } from "@/lib/types";
 import { HIDE_REASONS } from "@/lib/domain/enums";
+import { REQUIRED_CONFIRMATIONS } from "@/lib/domain/repairStatus";
+import { repairReviewRefusal } from "@/lib/domain/staff";
 import { writeAudit } from "./audit";
 import { getDb } from "./db/client";
 import { fixConfirmations, reports } from "./db/schema";
 import { HttpError, notFound } from "./http";
-import { allReports, lockReport, reportForStaff } from "./reports";
+import { allReports, lockReport, lockReportWithStatus, reportForStaff, verificationFields } from "./reports";
 
 /**
  * The moderators' work (docs/backend-plan.md, section 1). Admins can do all of it too.
  *
  *   reports nobody verified yet        verify, or hide the whole report
  *   fix confirmations waiting review   accept (it counts) or reject (ignored)
+ *   repairs citizens confirmed         approve (Diperbaiki), or reject (the
+ *   without an agency claim            confirmations stop counting)
  *
  * Every decision and its audit entry are one transaction. A report row is
  * always locked before any of its confirmation rows.
@@ -28,7 +32,14 @@ export const hideReportBody = z.object({ reason: z.enum(HIDE_REASONS), note: z.s
 
 export async function reviewQueue(): Promise<ReviewQueue> {
   const db = getDb();
-  const [unverified, waiting] = await Promise.all([
+  // Reports with enough "repaired" confirmations that are not ruled out; the shared rule then decides which are repair_reported.
+  const confirmedRepaired = db
+    .select({ id: fixConfirmations.reportId })
+    .from(fixConfirmations)
+    .where(and(eq(fixConfirmations.verdict, "repaired"), ne(fixConfirmations.reviewStatus, "rejected")))
+    .groupBy(fixConfirmations.reportId)
+    .having(sql`count(*) >= ${REQUIRED_CONFIRMATIONS}`);
+  const [unverified, waiting, repairCandidates] = await Promise.all([
     allReports(null, eq(reports.baseStatus, "pending_verification")),
     db
       .select({ id: fixConfirmations.id, reportId: fixConfirmations.reportId })
@@ -37,7 +48,14 @@ export async function reviewQueue(): Promise<ReviewQueue> {
       .where(and(eq(fixConfirmations.reviewStatus, "pending"), isNull(reports.hiddenAt)))
       .orderBy(asc(fixConfirmations.createdAt))
       .limit(QUEUE_LIMIT),
+    allReports(null, and(isNull(reports.officialFixClaimedAt), isNull(reports.repairVerifiedAt), inArray(reports.id, confirmedRepaired))),
   ]);
+
+  // Oldest citizen confirmation of the repair first.
+  const repairs = repairCandidates
+    .filter((r) => r.status === "repair_reported")
+    .sort((a, b) => (a.fix_confirmations[0]?.created_at ?? "").localeCompare(b.fix_confirmations[0]?.created_at ?? ""))
+    .slice(0, QUEUE_LIMIT);
 
   // Flagged by the classifier first, then oldest first. A claimed report is past verification.
   const toVerify = unverified
@@ -55,7 +73,7 @@ export async function reviewQueue(): Promise<ReviewQueue> {
     return report && confirmation ? [{ report, confirmation }] : [];
   });
 
-  return { reports: toVerify, fix_confirmations: waitingConfirmations };
+  return { reports: toVerify, fix_confirmations: waitingConfirmations, repairs };
 }
 
 /* ----------------------------------------------------------------- reports */
@@ -66,7 +84,10 @@ export async function verifyReport(actor: Actor, id: string, ip: string | null):
     if (row.baseStatus !== "pending_verification") {
       throw new HttpError(409, "already_verified", "Laporan ini sudah diverifikasi atau sudah ditangani petugas.");
     }
-    await tx.update(reports).set({ baseStatus: "verified", verifiedAt: new Date(), needsHumanReview: false }).where(eq(reports.id, id));
+    await tx
+      .update(reports)
+      .set({ baseStatus: "verified", needsHumanReview: false, ...verificationFields(row) })
+      .where(eq(reports.id, id));
     await writeAudit(tx, { userId: actor.id, action: "report.verify", targetType: "report", targetId: id, ip });
   });
   return reportForStaff(id);
@@ -87,6 +108,43 @@ export async function hideReport(actor: Actor, id: string, input: z.output<typeo
     });
   });
   return { ok: true };
+}
+
+/* ------------------------------------------------------------------ repairs */
+
+/**
+ * A repair 2 citizens confirmed without an agency claim (status
+ * "repair_reported"). Approving makes it "Diperbaiki" (repair_verified_at) and
+ * verifies the report if nobody had. Rejecting rules out the "repaired"
+ * confirmations that made it count, so the report is open again; those devices
+ * still cannot confirm this report a second time.
+ */
+export async function reviewRepair(actor: Actor, id: string, decision: "approved" | "rejected", ip: string | null): Promise<Report> {
+  await getDb().transaction(async (tx) => {
+    const { row, status } = await lockReportWithStatus(tx, id);
+    const refusal = repairReviewRefusal({ status });
+    if (refusal) throw new HttpError(409, "invalid_status", refusal);
+    const now = new Date();
+    if (decision === "approved") {
+      await tx
+        .update(reports)
+        .set({ repairVerifiedAt: now, repairVerifiedBy: actor.id, ...verificationFields(row, now) })
+        .where(eq(reports.id, id));
+    } else {
+      await tx
+        .update(fixConfirmations)
+        .set({ reviewStatus: "rejected", reviewedBy: actor.id, reviewedAt: now })
+        .where(and(eq(fixConfirmations.reportId, id), eq(fixConfirmations.verdict, "repaired"), ne(fixConfirmations.reviewStatus, "rejected")));
+    }
+    await writeAudit(tx, {
+      userId: actor.id,
+      action: decision === "approved" ? "report.approve_repair" : "report.reject_repair",
+      targetType: "report",
+      targetId: id,
+      ip,
+    });
+  });
+  return reportForStaff(id);
 }
 
 /* ------------------------------------------------------- fix confirmations */

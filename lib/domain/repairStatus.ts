@@ -5,7 +5,8 @@ import { daysBetween } from "@/lib/utils/days";
  * Citizen fix-confirmation rules. "Diperbaiki" is never a unilateral claim.
  *
  * Inputs: the base lifecycle status (pending/verified/in_repair), an optional
- * official repair claim timestamp, and the list of citizen confirmations.
+ * official repair claim timestamp, an optional moderator approval of the
+ * repair, and the list of citizen confirmations.
  *
  * Counting:
  *   - Only the FIRST confirmation per deviceId counts (one per device per report).
@@ -14,9 +15,13 @@ import { daysBetween } from "@/lib/utils/days";
  *     Flagged ones are reported as `pending_review` and never move the status.
  *
  * Status:
- *   1. 2+ counted "repaired" confirmations       -> "repaired"
+ *   1. 2+ counted "repaired" confirmations, and the road agency claimed the
+ *      repair or a moderator approved it            -> "repaired"
  *        fixed_at       = time of the 2nd counted repaired confirmation
  *        after_photo    = photo of the 1st counted repaired confirmation
+ *      2+ counted "repaired" confirmations alone    -> "repair_reported"
+ *        (counts as open: citizens alone could hide a real hole, so a
+ *        moderator approves or rejects the repair first)
  *   2. claim exists and 2+ counted "still_damaged" confirmations made after
  *      the claim                                   -> "disputed" (counts as open)
  *   3. claim exists                                -> "repair_claimed" (counts as open)
@@ -31,6 +36,7 @@ export const CLAIM_STALE_DAYS = 14;
 export type RepairInput = {
   base_status: BaseLifecycleStatus;
   official_fix_claimed_at?: string;
+  repair_verified_at?: string;
   fix_confirmations: FixConfirmation[];
 };
 
@@ -73,6 +79,7 @@ export function resolveRepairStatus(input: RepairInput, now: Date | number = Dat
   };
 
   if (repaired.length >= REQUIRED_CONFIRMATIONS) {
+    if (claimAt === null && !input.repair_verified_at) return { ...base, status: "repair_reported" };
     return {
       ...base,
       status: "repaired",

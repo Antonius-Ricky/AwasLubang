@@ -14,6 +14,7 @@ import type {
   RepairVerdict,
   ReportSort,
   ReportStatus,
+  ReviewReason,
   RoadAuthority,
   ScopeAuthority,
   Severity,
@@ -37,8 +38,10 @@ export const REPORT_STATUSES = [
   "in_repair",
   "repair_claimed",
   "disputed",
+  "repair_reported",
   "repaired",
 ] as const satisfies readonly ReportStatus[];
+export const REVIEW_REASONS = ["classifier", "near_duplicate", "new_device", "region_burst", "photo_reused"] as const satisfies readonly ReviewReason[];
 export const BASE_LIFECYCLE_STATUSES = ["pending_verification", "verified", "in_repair"] as const satisfies readonly BaseLifecycleStatus[];
 export const DURATION_ESTIMATES = ["lt_1w", "1_4w", "1_6m", "gt_6m", "gt_1y"] as const satisfies readonly DurationEstimate[];
 export const LANE_POSITIONS = ["left", "center", "right", "full_width"] as const satisfies readonly LanePosition[];
@@ -66,6 +69,7 @@ export type EnumListsAreComplete = [
   Expect<IsComplete<DangerLevel, typeof DANGER_LEVELS>>,
   Expect<IsComplete<ReportStatus, typeof REPORT_STATUSES>>,
   Expect<IsComplete<BaseLifecycleStatus, typeof BASE_LIFECYCLE_STATUSES>>,
+  Expect<IsComplete<ReviewReason, typeof REVIEW_REASONS>>,
   Expect<IsComplete<DurationEstimate, typeof DURATION_ESTIMATES>>,
   Expect<IsComplete<LanePosition, typeof LANE_POSITIONS>>,
   Expect<IsComplete<RoadAuthority, typeof ROAD_AUTHORITIES>>,

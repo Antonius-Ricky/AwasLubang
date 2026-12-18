@@ -56,6 +56,15 @@ describe("buildLeaderboard", () => {
     expect(names(a.ranked).slice(0, 3)).toEqual(["Kota A", "Kota AA", "Kota AB"]);
   });
 
+  it("ranks on verified reports only: unchecked reports cannot move a region", () => {
+    const unverified = Array.from({ length: 20 }, (_, i) =>
+      testReport(`kota-b-fake-${i}`, { region_id: "kota-b", status: "pending_verification", verified_at: undefined }),
+    );
+    const board = buildLeaderboard(regions, [...reports, ...unverified], { metric: "open_count" }, TEST_NOW);
+    expect(names(board.ranked)).toEqual(["Kota A", "Kota C", "Kota B"]);
+    expect(board.ranked.find((r) => r.region.id === "kota-b")?.stats.total).toBe(6);
+  });
+
   it("filters by province and by name", () => {
     expect(names(buildLeaderboard(regions, reports, { metric: "open_count", province: "prov-c" }, TEST_NOW).ranked)).toEqual(["Kota C"]);
     const found = buildLeaderboard(regions, reports, { metric: "open_count", search: " kota b " }, TEST_NOW);

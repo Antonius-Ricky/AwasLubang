@@ -9,6 +9,7 @@ import type {
   LeaderboardMetric,
   RepairVerdict,
   ReportStatus,
+  ReviewReason,
   RoadAuthority,
   Severity,
   StaffRole,
@@ -24,7 +25,17 @@ export const STATUS_LABEL: Record<ReportStatus, string> = {
   in_repair: "Dalam Perbaikan",
   repair_claimed: "Klaim Diperbaiki",
   disputed: "Disengketakan",
+  repair_reported: "Perbaikan Menunggu Verifikasi",
   repaired: "Diperbaiki",
+};
+
+/** Why a report waits for a moderator (lib/domain/reportHold.ts). Shown to staff and, in short, on the report. */
+export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
+  classifier: "Analisis foto belum yakin",
+  near_duplicate: "Dekat laporan serupa, pelapor bilang lubang lain",
+  new_device: "Laporan dari perangkat yang belum punya laporan terverifikasi",
+  region_burst: "Banyak laporan di daerah ini dalam satu jam",
+  photo_reused: "Foto sama dengan foto yang pernah dikirim dari tempat lain",
 };
 
 export const STATUS_ORDER: ReportStatus[] = [
@@ -33,6 +44,7 @@ export const STATUS_ORDER: ReportStatus[] = [
   "in_repair",
   "repair_claimed",
   "disputed",
+  "repair_reported",
   "repaired",
 ];
 
@@ -138,6 +150,8 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   "report.claim_fix": "Mengklaim perbaikan",
   "fix_confirmation.accept": "Menerima konfirmasi perbaikan",
   "fix_confirmation.reject": "Menolak konfirmasi perbaikan",
+  "report.approve_repair": "Menyetujui perbaikan yang dikonfirmasi warga",
+  "report.reject_repair": "Menolak perbaikan yang dikonfirmasi warga",
   "staff.invite": "Mengundang staf",
   "staff.invite_revoke": "Mencabut undangan",
   "staff.join": "Bergabung lewat undangan",

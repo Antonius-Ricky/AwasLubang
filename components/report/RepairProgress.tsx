@@ -33,6 +33,7 @@ export function RepairProgress({ report }: { report: Report }) {
         <p className="font-semibold text-ivory">
           <span className="font-mono">{shown}</span> dari <span className="font-mono">{required}</span> konfirmasi warga
           {done && <span className="text-muted"> · selesai</span>}
+          {report.status === "repair_reported" && <span className="text-muted"> · menunggu verifikasi moderator</span>}
         </p>
       </div>
       {(still_damaged > 0 || pending_review > 0) && (

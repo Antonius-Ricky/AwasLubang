@@ -9,7 +9,7 @@ import { DEFAULT_MIN_REPORTS } from "@/lib/api/regions";
 import { DUPLICATE_RADIUS_M, FIX_CONFIRM_RADIUS_M } from "@/lib/api/reports";
 import { ROUTE_BUFFER_M } from "@/lib/api/route";
 import { PRIORITY_THRESHOLDS } from "@/lib/domain/support";
-import { MAX_CAPTURE_ACCURACY_M, MAX_CAPTURE_AGE_MS, MAX_PIN_FROM_CAPTURE_M } from "@/lib/domain/limits";
+import { MAX_CAPTURE_ACCURACY_M, MAX_CAPTURE_AGE_MS, MAX_PIN_FROM_CAPTURE_M, REGION_BURST_REPORTS_PER_HOUR } from "@/lib/domain/limits";
 import { DANGER_LABEL, VEHICLE_LABEL } from "@/lib/labels";
 import { LaneDivider } from "@/components/ui/LaneDivider";
 import { MarkerLegend } from "@/components/markers/HazardMarker";
@@ -91,7 +91,15 @@ export default function MetodologiPage() {
             </p>
             <p>
               Laporan dengan jenis kerusakan yang sama dalam radius <Num>{DUPLICATE_RADIUS_M} m</Num> dianggap kemungkinan duplikat. Pelapor
-              diarahkan untuk menambah dukungan ke laporan yang sudah ada, tapi tetap boleh membuat laporan baru.
+              diarahkan untuk menambah dukungan ke laporan yang sudah ada, tapi tetap boleh membuat laporan baru dengan memilih &quot;Bukan
+              yang sama&quot;.
+            </p>
+            <p>
+              Supaya laporan palsu tidak bisa menggeser angka, laporan juga ditinjau moderator dulu kalau: dikirim dari perangkat yang
+              belum punya laporan terverifikasi, dibuat di samping laporan serupa dengan pilihan &quot;Bukan yang sama&quot;, fotonya sama
+              dengan foto yang pernah dikirim dari tempat lain, atau masuk saat ada lebih dari{" "}
+              <Num>{REGION_BURST_REPORTS_PER_HOUR}</Num> laporan dalam satu jam di daerah yang sama. Laporan seperti ini tetap tampil di
+              peta, tidak ditolak, dan masuk statistik setelah diperiksa.
             </p>
           </Section>
 
@@ -106,7 +114,8 @@ export default function MetodologiPage() {
               ))}
             </ol>
             <p>
-              Dengan cabang: <Strong>Klaim Diperbaiki → Disengketakan</Strong> kalau warga di lokasi melaporkan masih rusak.
+              Dengan cabang: <Strong>Klaim Diperbaiki → Disengketakan</Strong> kalau warga di lokasi melaporkan masih rusak, dan{" "}
+              <Strong>Perbaikan Menunggu Verifikasi</Strong> kalau warga melaporkan sudah diperbaiki tanpa ada klaim instansi.
             </p>
             <h3 className="pt-2 text-2xl text-ivory">Kenapa klaim saja tidak cukup</h3>
             <p>
@@ -114,6 +123,11 @@ export default function MetodologiPage() {
               perbaikan di statistik mana pun. Laporan baru berstatus <Strong>Diperbaiki</Strong> setelah{" "}
               <Num>{REQUIRED_CONFIRMATIONS}</Num> warga berbeda mengirim foto sesudah yang diambil langsung dengan kamera aplikasi, dengan
               lokasi GPS saat memotret dalam radius <Num>{FIX_CONFIRM_RADIUS_M} m</Num> dari titik laporan, dan foto itu dinilai memperlihatkan jalan yang sudah ditambal.
+            </p>
+            <p>
+              Konfirmasi warga saja juga tidak cukup. Kalau <Num>{REQUIRED_CONFIRMATIONS}</Num> warga melaporkan sudah diperbaiki tetapi
+              instansi belum mengklaim perbaikan, statusnya <Strong>Perbaikan Menunggu Verifikasi</Strong> dan laporan tetap dihitung
+              terbuka sampai moderator menyetujuinya. Dengan begitu lubang yang masih ada tidak bisa disembunyikan hanya dengan konfirmasi palsu.
             </p>
             <ul className="list-none space-y-2 pl-0">
               <Li>
@@ -162,8 +176,9 @@ export default function MetodologiPage() {
             </ul>
             <p>
               Ringan, sedang, dan parah dipetakan ke bahaya rendah, sedang, dan tinggi. Bahaya dinaikkan satu tingkat kalau warga melaporkan
-              lokasi itu pernah menyebabkan kecelakaan, atau lubangnya berada di ruas tanpa penerangan. Jawaban &quot;tidak tahu&quot; tidak
-              menaikkan tingkat bahaya.
+              lokasi itu pernah menyebabkan kecelakaan, atau lubangnya berada di ruas tanpa penerangan, tetapi baru setelah laporan
+              diverifikasi moderator atau ditangani petugas. Sebelum itu tingkat bahaya hanya ditentukan dari foto. Jawaban &quot;tidak
+              tahu&quot; tidak menaikkan tingkat bahaya.
             </p>
             <div className="rounded-sign border border-line bg-surface p-4">
               <p className="mb-3 font-display text-lg font-bold uppercase text-ivory">Arti penanda di peta</p>
@@ -218,7 +233,11 @@ skor    = 100 × e^(−penalti ÷ ${SCORE_SCALE})`}
           </Section>
 
           <Section id="peringkat" title="Peringkat daerah">
-            <p>Kabupaten/kota diperingkat dengan salah satu dari tiga metrik:</p>
+            <p>
+              Peringkat hanya menghitung laporan <Strong>Terverifikasi</Strong>: laporan yang sudah diperiksa moderator atau ditangani
+              petugas instansi. Laporan yang belum diperiksa tetap tampil di peta dan di halaman daerah, tetapi tidak bisa menggeser
+              peringkat. Kabupaten/kota diperingkat dengan salah satu dari tiga metrik:
+            </p>
             <ul className="list-none space-y-2 pl-0">
               <Li>
                 <Strong>Laporan terbuka</Strong>: jumlah laporan yang belum berstatus Diperbaiki (termasuk Klaim Diperbaiki dan Disengketakan).
@@ -238,7 +257,7 @@ skor    = 100 × e^(−penalti ÷ ${SCORE_SCALE})`}
             </p>
             <h3 className="pt-2 text-2xl text-ivory">Ambang minimum laporan</h3>
             <p>
-              Daerah dengan kurang dari <Num>{DEFAULT_MIN_REPORTS}</Num> laporan tidak diperingkat dan ditampilkan terpisah sebagai &quot;Data
+              Daerah dengan kurang dari <Num>{DEFAULT_MIN_REPORTS}</Num> laporan terverifikasi tidak diperingkat dan ditampilkan terpisah sebagai &quot;Data
               belum cukup&quot;. Dua laporan yang kebetulan cepat ditambal bisa membuat sebuah daerah tampak sempurna, dan sebaliknya. Ambang
               ini bisa diubah atau dimatikan di halaman peringkat.
             </p>
